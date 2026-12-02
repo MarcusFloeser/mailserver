@@ -19,8 +19,8 @@ COPY postfix/  /templates/postfix/
 COPY dovecot/  /templates/dovecot/
 COPY sieve/    /templates/sieve/
 COPY supervisord.conf /etc/supervisor/conf.d/mail.conf
-COPY entrypoint.sh cert-watch.sh queue-api.py list-policy.py auth-policy.py /usr/local/bin/
-RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/cert-watch.sh /usr/local/bin/queue-api.py /usr/local/bin/list-policy.py /usr/local/bin/auth-policy.py
+COPY entrypoint.sh cert-watch.sh cleanup.sh queue-api.py list-policy.py auth-policy.py /usr/local/bin/
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/cert-watch.sh /usr/local/bin/cleanup.sh /usr/local/bin/queue-api.py /usr/local/bin/list-policy.py /usr/local/bin/auth-policy.py
 
 EXPOSE 25 465 587 993 4190
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

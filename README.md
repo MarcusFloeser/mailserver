@@ -359,6 +359,23 @@ Die Weboberfläche schreibt die Listen nach `config_db/rspamd/*.map`, rspamd lä
 Änderungen innerhalb etwa einer Minute selbst nach. In der rspamd-Oberfläche erscheinen
 Treffer als Symbole `SPAMLIST_…`.
 
+## Papierkorb und Spam-Ordner automatisch leeren
+
+Der Mail-Container löscht täglich um `CLEANUP_TIME` (Standard 03:30) in allen Postfächern
+Mails, die länger als `TRASH_DAYS` Tage im Papierkorb bzw. `JUNK_DAYS` Tage im Spam-Ordner
+liegen (Standard je 30, `0` = nie). Gezählt wird ab dem Zeitpunkt, an dem die Mail in den
+Ordner verschoben wurde – nicht ab dem Empfangsdatum. Nach einer Migration beginnt die Frist
+mit dem Übertragungsdatum.
+
+```bash
+docker compose exec mail cleanup.sh --dry-run   # nur zählen, was gelöscht würde
+docker compose exec mail cleanup.sh --now       # sofort ausführen
+docker compose logs mail | grep cleanup          # Protokoll
+```
+
+Heißen die Ordner anders (z. B. alte Namen aus mailcow), in `TRASH_FOLDERS` / `JUNK_FOLDERS`
+kommagetrennt eintragen.
+
 ## Filter und Abwesenheit (Sieve)
 
 Benutzer verwalten Filter und Abwesenheit selbst in ihrem Mailprogramm über **ManageSieve**
