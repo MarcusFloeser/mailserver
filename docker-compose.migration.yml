@@ -1,0 +1,21 @@
+# Übergangsbetrieb, wenn mailcow auf DEMSELBEN Host läuft:
+#   * der Mail-Container veröffentlicht keine Ports (die gehören noch mailcow)
+#   * er hängt zusätzlich im Docker-Netz von mailcow und erreicht dessen Dovecot
+#     direkt unter dem Namen "dovecot-mailcow" (für tools/migrate-from-mailcow.sh)
+#
+# Aktivieren in .env (während der Übernahme):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.migration.yml
+#   COMPOSE_PROFILES=                 # kein Caddy, Port 80/443 gehören noch mailcow
+# Netzname prüfen mit: docker network ls | grep mailcow
+#
+# Nach dem Umschalten COMPOSE_FILE wieder entfernen.
+# Benötigt Docker Compose >= 2.24 (wegen !reset), prüfen: docker compose version
+services:
+  mail:
+    ports: !reset []
+    networks: [mailcow]
+
+networks:
+  mailcow:
+    external: true
+    name: ${MAILCOW_NETWORK:-mailcowdockerized_mailcow-network}

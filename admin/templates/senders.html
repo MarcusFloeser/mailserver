@@ -2,7 +2,7 @@
 {% block title %}Absender{% endblock %}
 {% block content %}
 <h1>Absender-Berechtigungen</h1>
-<p class="muted" style="margin-top:-8px">
+<p class="lead">
   Jeder Benutzer darf immer mit seiner eigenen Adresse senden und mit allen Aliasen, die an ihn gehen.
   Hier erlaubst du <strong>zusätzliche</strong> Absenderadressen – auch ohne Weiterleitung.
 </p>
@@ -21,7 +21,7 @@
   </form>
 </div>
 
-<div class="card table-wrap">
+<div class="card flush table-wrap">
   <table>
     <tr><th>Benutzer</th><th>darf senden als</th><th></th></tr>
     {% for s in senders %}
@@ -38,7 +38,7 @@
         <form class="inline" method="post" action="{{ url_for('sender_delete', sid=s.id) }}"
               onsubmit="return confirm('Berechtigung entfernen?')">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="danger">Entfernen</button>
+          <button class="small danger">Entfernen</button>
         </form>
       </td>
     </tr>
@@ -48,6 +48,6 @@
   </table>
 </div>
 
-<p class="muted">Im Mailprogramm muss die Adresse zusätzlich als Identität bzw. Absender eingerichtet werden
+<p class="hint">Im Mailprogramm muss die Adresse zusätzlich als Identität bzw. Absender eingerichtet werden
 (Thunderbird: Konten-Einstellungen → Identitäten verwalten).</p>
 {% endblock %}

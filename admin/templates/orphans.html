@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Verwaiste Postfächer{% endblock %}
+{% block content %}
+<h1>Verwaiste Postfächer</h1>
+<p class="lead"><a href="{{ url_for('mailboxes') }}">← zurück zu den Postfächern</a></p>
+<p class="lead" style="margin-top:-8px">Postfächer mit Daten auf dem Server, deren Benutzer in LDAP kein Postfach mehr hat
+  (z. B. Postfach-Flag entfernt oder Benutzer gelöscht). Setzt man das Flag wieder, ist alles wie vorher da –
+  erst „Endgültig löschen“ entfernt die Daten.</p>
+
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if not dav_mounted %}<div class="flash error">Kalender/Kontakte-Daten sind für die Weboberfläche nicht eingebunden
+  (Volume <code>dav_data</code> fehlt beim Dienst <code>admin</code>) – sie werden beim Löschen nicht entfernt.</div>{% endif %}
+
+<style>
+  .orph td { vertical-align: top; }
+  .orph form.del { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .orph form.del input { width: 210px; padding: 5px 9px; font-size: 13px; }
+</style>
+
+{% if not error %}
+<div class="card flush table-wrap">
+  <table class="orph">
+    <tr><th>Adresse</th><th>Mails</th><th>Kalender/Kontakte</th><th>Zuletzt</th><th></th></tr>
+    {% for o in items %}
+    <tr>
+      <td><strong>{{ o.email }}</strong>
+        {% if o.domain_state != 'aktiv' %}<span class="sub" style="color:var(--warn)">Domain {{ o.domain_state }}</span>{% endif %}
+        {% if o.settings %}<span class="sub">{{ o.settings }} Einstellung(en) in der Weboberfläche</span>{% endif %}</td>
+      <td style="white-space:nowrap">{{ o.size|filesize }}<span class="sub">{{ o.files }} Dateien</span></td>
+      <td style="white-space:nowrap">{{ o.dav_size|filesize if o.dav_size is not none else '–' }}</td>
+      <td>{{ o.changed }}</td>
+      <td class="actions">
+        <form class="del" method="post" action="{{ url_for('orphan_delete') }}"
+              onsubmit="return confirm('{{ o.email }} mit allen Mails, Kalendern und Kontakten endgültig löschen? Das lässt sich nicht rückgängig machen.')">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="email" value="{{ o.email }}">
+          <input name="confirm" placeholder="Adresse zur Bestätigung" autocomplete="off" required
+                 aria-label="{{ o.email }} zur Bestätigung eintippen">
+          <button class="small danger">Endgültig löschen</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">Keine verwaisten Postfächer.</td></tr>
+    {% endfor %}
+  </table>
+  {% if items %}<p class="hint">Zusammen {{ total|filesize }}. Gelöscht werden: das Postfach, Kalender und Kontakte,
+    Aliase mit dieser Adresse als Ziel, Absender-Freigaben, Filter/Abwesenheit, Quota sowie Einträge bei
+    „erlaubte Absender“ von Verteilern. Ein Backup vorher schadet nicht.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

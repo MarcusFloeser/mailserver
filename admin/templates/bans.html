@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Sperren{% endblock %}
+{% block content %}
+<h1>Gesperrte IP-Adressen</h1>
+<p class="lead">
+  {% if settings %}Nach {{ settings.max_failures }} fehlgeschlagenen Anmeldungen innerhalb von {{ settings.window_min }} Minuten
+  wird eine IP für {{ settings.ban_min }} Minuten gesperrt – für IMAP, SMTP-Versand, Filter (ManageSieve) und diese Oberfläche.
+  IPs mit erfolgreicher Anmeldung in den letzten {{ settings.trust_hours|int }} Stunden vertragen {{ settings.trust_factor }}-mal so viele.
+  Dasselbe falsche Passwort zählt nur einmal.
+  {% if settings.whitelist %}Nie gesperrt: {{ settings.whitelist|join(', ') }}.{% endif %}{% endif %}
+</p>
+
+{% if error %}<div class="flash error">Sperrdienst nicht erreichbar (Mail-Container): {{ error }}</div>{% endif %}
+
+<div class="card flush table-wrap">
+  <table>
+    <tr><th>IP-Adresse</th><th>Gesperrt seit</th><th>Noch</th><th>Versuchte Logins</th><th></th></tr>
+    {% for b in bans %}
+    <tr>
+      <td><strong>{{ b.ip }}</strong><span class="sub">{{ b.fails }} Fehlversuche</span></td>
+      <td>{{ b.since_txt }}</td>
+      <td>{{ b.left_min }} min</td>
+      <td style="word-break:break-all">{{ b.logins|join(', ') or '–' }}</td>
+      <td class="actions">
+        <form class="inline" method="post" action="{{ url_for('unban') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="ip" value="{{ b.ip }}">
+          <button class="small">Entsperren</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">Derzeit ist keine IP gesperrt.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if watch %}
+<div class="card">
+  <h2>Beobachtet</h2>
+  <p class="hint" style="margin-top:0">IPs mit Fehlversuchen, die noch unter der Grenze liegen.</p>
+  <table>
+    {% for w in watch %}<tr><td>{{ w.ip }}{% if w.trusted %} <span class="pill on">vertraut</span>{% endif %}</td>
+      <td class="muted">{{ w.fails }} von {{ w.limit }} Fehlversuchen</td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<p class="hint">Sperren gelten bis zum Ablauf oder bis zum Neustart des Mail-Containers. Ein Konto selbst wird nie
+  gesperrt (sonst könnte ein Angreifer Benutzer gezielt aussperren) – bei sehr vielen Fehlversuchen werden Anmeldungen
+  für dieses Konto nur verlangsamt. Ausnahmen (z. B. Büro-Netz) über <code>AUTH_WHITELIST</code> in der <code>.env</code>.</p>
+{% endblock %}

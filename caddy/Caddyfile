@@ -13,6 +13,12 @@
 		}
 	}
 
+	# rspamd-Weboberfläche (Spamfilter)
+	handle_path /rspamd/* {
+		reverse_proxy rspamd:11334
+	}
+	redir /rspamd /rspamd/ 301
+
 	# Verwaltungsoberfläche
 	handle {
 		reverse_proxy admin:8000

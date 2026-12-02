@@ -5,6 +5,7 @@ services:
   # Das Zertifikat wird auch von Postfix/Dovecot mitgenutzt.
   caddy:
     image: caddy:2-alpine
+    profiles: [caddy]
     restart: unless-stopped
     ports:
       - "80:80"
@@ -22,6 +23,7 @@ services:
   mail:
     build: ./mail
     restart: unless-stopped
+    image: ghcr.io/marcusfloeser/mailserver:1.0
     hostname: ${MAIL_HOSTNAME}
     env_file: .env
     ports:
@@ -35,26 +37,67 @@ services:
       - mail_queue:/var/spool/postfix
       - config_db:/data/config
       - caddy_data:/caddy-data:ro
-    depends_on: [admin, caddy]
+      # Zertifikate von außen (TLS_MODE=files), z. B. /etc/letsencrypt von certbot/nginx
+      - ${EXT_CERT_DIR:-./certs}:/ext-certs:ro
+    depends_on: [admin]
     networks: [mailnet, ldap]
 
   # CalDAV / CardDAV
   radicale:
     build: ./radicale
+    image: ghcr.io/marcusfloeser/mailserver-radicale:1.0
     restart: unless-stopped
     env_file: .env
+    ports:
+      - "${DAV_BIND:-127.0.0.1:5232}:5232"   # nur lokal – für einen nginx auf dem Host
     volumes:
       - dav_data:/data
     networks: [mailnet, ldap]
 
+  # Spamfilter, Greylisting und DKIM-Signatur (Milter für Postfix)
+  rspamd:
+    build: ./rspamd
+    image: ghcr.io/marcusfloeser/mailserver-rspamd:1.0
+    restart: unless-stopped
+    environment:
+      RSPAMD_PASSWORD: ${RSPAMD_PASSWORD:?RSPAMD_PASSWORD in .env setzen}
+      GREYLISTING: ${GREYLISTING:-true}
+      SPAM_REJECT_SCORE: ${SPAM_REJECT_SCORE:-15}
+      SPAM_JUNK_SCORE: ${SPAM_JUNK_SCORE:-6}
+      SPAM_GREYLIST_SCORE: ${SPAM_GREYLIST_SCORE:-4}
+      DKIM_SELECTOR: ${DKIM_SELECTOR:-mail}
+      RSPAMD_DNS: ${RSPAMD_DNS:-}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - ./rspamd_data:/var/lib/rspamd          # Statistik + private DKIM-Schlüssel
+      - ./dkim_public:/dkim-public             # DKIM-DNS-Einträge für die Weboberfläche
+      - ./config_db:/data/config:ro            # Domainliste für die DKIM-Schlüssel
+    ports:
+      - "${RSPAMD_BIND:-127.0.0.1:11334}:11334"   # rspamd-Weboberfläche, nur für nginx
+    depends_on: [redis]
+    networks: [mailnet]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "300 10"]
+    volumes:
+      - redis_data:/data
+    networks: [mailnet]
+
+
   # Kleine Verwaltungsoberfläche (Domains, Aliase, Postfach-Übersicht)
   admin:
     build: ./admin
+    image: ghcr.io/marcusfloeser/mailserver-admin:1.0
     restart: unless-stopped
     env_file: .env
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1:8000}:8000" # nur lokal – für einen nginx auf dem Host
     volumes:
       - config_db:/data/config
       - mail_data:/var/mail        # schreibt die Sieve-Skripte der Benutzer
+      - dav_data:/dav-data
     networks: [mailnet, ldap]
 
 volumes:
@@ -64,6 +107,9 @@ volumes:
   mail_queue:
   config_db:
   dav_data:
+  redis_data:
+  rspamd_data:
+  dkim_public:
 
 networks:
   mailnet:

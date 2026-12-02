@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Spamlisten{% endblock %}
+{% block content %}
+<style>
+  .lists { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .lists { grid-template-columns: 1fr; } }
+  .lists textarea { width: 100%; min-height: 70px; font-family: inherit; }
+  .lists form.add { display: grid; gap: 8px; }
+  .lists form.add .row { display: flex; gap: 8px; }
+  .lists form.add .row input { flex: 1; }
+  table.valign-top td { vertical-align: top; }
+  tr.hidden { display: none; }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
+  .toolbar input[type=search] { flex: 1; }
+</style>
+
+<h1>Spamfilter-Listen</h1>
+<p class="lead">Für eingehende Mails, gilt für alle Postfächer. Ein Eintrag kann eine Adresse
+  (<code>news@firma.de</code>), eine Domain (<code>firma.de</code> – inklusive aller Subdomains) oder eine
+  IP-Adresse bzw. ein Netz (<code>203.0.113.7</code>, <code>203.0.113.0/24</code>) sein. Mehrere Einträge durch
+  Leerzeichen, Komma oder Zeilenumbruch trennen. Änderungen wirken nach spätestens einer Minute.</p>
+
+<div class="toolbar">
+  <input type="search" id="q" placeholder="Einträge durchsuchen …" autocomplete="off">
+  <span class="muted" id="hits"></span>
+</div>
+
+<div class="lists">
+{% for lst, title, items, hint, btn in [
+     ('white', 'Positivliste (nie Spam)', white,
+      'Absender-Adresse/Domain: kein Spam und kein Greylisting, wenn die Mail per SPF oder DKIM als echt bestätigt ist – gefälschte Absender profitieren also nicht. Ohne Bestätigung nur ein leichter Bonus. IP-Adressen gelten immer.',
+      'Zur Positivliste'),
+     ('black', 'Sperrliste (immer ablehnen)', black,
+      'Mails dieser Absender bzw. von diesen IPs werden schon beim Empfang abgelehnt (der Absender bekommt eine Fehlermeldung), sie landen auch nicht im Junk-Ordner.',
+      'Zur Sperrliste')] %}
+  <div>
+    <div class="card">
+      <h2 style="margin-top:0">{{ title }}</h2>
+      <form class="add" method="post" action="{{ url_for('spamlist_add') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="list" value="{{ lst }}">
+        <textarea name="values" required placeholder="adresse@firma.de  firma.de  203.0.113.7"></textarea>
+        <div class="row">
+          <input name="comment" placeholder="Notiz (optional), z. B. Grund oder Datum">
+          <button class="{{ 'primary' if lst == 'white' else 'danger' }}">{{ btn }}</button>
+        </div>
+      </form>
+      <p class="hint">{{ hint }}</p>
+    </div>
+    <div class="card flush table-wrap">
+      <table class="valign-top filterable">
+        <tr><th>Eintrag</th><th>Art</th><th>Notiz</th><th></th></tr>
+        {% for r in items %}
+        <tr class="item">
+          <td><strong>{{ r.value }}</strong><span class="sub">{{ r.created[:10] }}</span></td>
+          <td><span class="pill">{{ kinds[r.kind] }}</span></td>
+          <td class="muted">{{ r.comment }}</td>
+          <td class="actions">
+            <form class="inline" method="post" action="{{ url_for('spamlist_delete', sid=r.id) }}"
+                  onsubmit="return confirm('{{ r.value }} entfernen?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="small danger">Entfernen</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted">Keine Einträge.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+{% endfor %}
+</div>
+
+<p class="hint">Steht ein Eintrag auf einer Liste, wird er beim Eintragen in die andere dort automatisch entfernt.
+  Einzelne Benutzer können Mails zusätzlich selbst als Spam/kein Spam lernen lassen, indem sie sie in den
+  Junk-Ordner bzw. aus ihm heraus verschieben.</p>
+
+<script>
+(function () {
+  const q = document.getElementById('q'), hits = document.getElementById('hits');
+  const rows = Array.from(document.querySelectorAll('table.filterable tr.item'));
+  function filter() {
+    const t = q.value.trim().toLowerCase();
+    let n = 0;
+    rows.forEach(tr => { const hit = !t || tr.textContent.toLowerCase().includes(t);
+                         tr.classList.toggle('hidden', !hit); if (hit) n++; });
+    hits.textContent = t ? n + ' Treffer' : '';
+  }
+  q.addEventListener('input', filter);
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; filter(); } });
+})();
+</script>
+{% endblock %}

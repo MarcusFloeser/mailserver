@@ -1,0 +1,11 @@
+[Unit]
+Description=Mailserver-Backup (restic)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# Pfad anpassen, falls das Projekt woanders liegt
+ExecStart=/opt/mailserver/tools/backup.sh
+Nice=10
+IOSchedulingClass=idle

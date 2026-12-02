@@ -2,6 +2,7 @@
 {% block title %}DNS · {{ domain.name }}{% endblock %}
 {% block content %}
 <h1>DNS-Einträge für {{ domain.name }}</h1>
+<p class="lead"><a href="{{ url_for('domains') }}">← zurück zu den Domains</a></p>
 <div class="card">
   <p><strong>MX</strong> – Mails für die Domain an diesen Server</p>
   <pre>{{ domain.name }}.   IN MX 10 {{ mail_hostname }}.</pre>
@@ -9,14 +10,27 @@
   <p><strong>SPF</strong> – nur dieser Server darf für die Domain senden</p>
   <pre>{{ domain.name }}.   IN TXT "v=spf1 mx -all"</pre>
 
-  <p><strong>DMARC</strong> – zum Start im Beobachtungsmodus</p>
+  <p><strong>DKIM</strong> – Signatur ausgehender Mails (Schlüssel erzeugt rspamd automatisch)</p>
+  {% if dkim %}
+  <pre>{{ dkim_selector }}._domainkey.{{ domain.name }}.   IN TXT "{{ dkim.value }}"</pre>
+  {% if dkim.chunks|length > 1 %}
+  <p class="hint">Verlangt dein DNS-Anbieter Blöcke von höchstens 255 Zeichen, so eintragen:</p>
+  <pre>{{ dkim_selector }}._domainkey.{{ domain.name }}.   IN TXT ( {% for c in dkim.chunks %}"{{ c }}"{% if not loop.last %}
+      {% endif %}{% endfor %} )</pre>
+  {% endif %}
+  {% else %}
+  <p class="flash error">Noch kein Schlüssel vorhanden. rspamd legt ihn innerhalb einer Minute nach dem
+    Anlegen der Domain an – Seite dann neu laden. Läuft der Container <code>rspamd</code>?</p>
+  {% endif %}
+
+  <p><strong>DMARC</strong> – zum Start im Beobachtungsmodus; nach einigen Wochen ohne Probleme
+    <code>p=quarantine</code> oder <code>p=reject</code></p>
   <pre>_dmarc.{{ domain.name }}.   IN TXT "v=DMARC1; p=none; rua=mailto:postmaster@{{ domain.name }}"</pre>
 
   <p><strong>Kalender/Kontakte-Discovery</strong> (optional)</p>
   <pre>_caldavs._tcp.{{ domain.name }}.   IN SRV 0 1 443 {{ mail_hostname }}.
 _carddavs._tcp.{{ domain.name }}.  IN SRV 0 1 443 {{ mail_hostname }}.</pre>
 
-  <p class="muted">Einmalig für den Server selbst: A/AAAA-Record für <code>{{ mail_hostname }}</code> und ein passender PTR-Record (Reverse-DNS) beim Hoster.</p>
+  <p class="hint">Einmalig für den Server selbst: A/AAAA-Record für <code>{{ mail_hostname }}</code> und ein passender PTR-Record (Reverse-DNS) beim Hoster.</p>
 </div>
-<p><a href="{{ url_for('domains') }}">← zurück</a></p>
 {% endblock %}

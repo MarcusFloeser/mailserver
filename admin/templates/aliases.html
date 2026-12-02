@@ -1,6 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Aliase{% endblock %}
 {% block content %}
+{% macro policy_link(addr) -%}
+  {%- set p = policies.get(addr) -%}
+  <a href="{{ url_for('alias_policy', address=addr) }}" title="Festlegen, wer an diese Adresse senden darf">
+  {%- if not p %}<span class="pill">alle</span>
+  {%- elif p.mode == 'internal' %}<span class="pill on">nur intern</span>
+  {%- else %}<span class="pill warn">{{ p.allowed.split()|length }} Absender</span>{% endif %}</a>
+{%- endmacro %}
+{% macro group_head(domain, n, cols) -%}
+  <tr class="ghead" data-domain="{{ domain }}"><td colspan="{{ cols }}">
+    <span class="caret"></span> <strong>{{ domain }}</strong>
+    <span class="muted gcount" data-total="{{ n }}">{{ n }}</span>
+  </td></tr>
+{%- endmacro %}
+<style>
+  table.valign-top td { vertical-align: top; }
+  tr.ghead td { background: var(--raised); cursor: pointer; user-select: none;
+                padding-top: 8px; padding-bottom: 8px; }
+  tr.ghead .caret { display: inline-block; width: 1em; color: var(--muted); }
+  tr.ghead .caret::before { content: "▾"; }
+  tbody.closed tr.ghead .caret::before { content: "▸"; }
+  tbody.closed tr:not(.ghead) { display: none; }
+  tr.hidden { display: none; }
+  tbody.empty { display: none; }
+  details.more summary { cursor: pointer; color: var(--accent); font-size: 13px; margin-top: 2px; }
+  tr.nohit td { color: var(--muted); }
+  .gcount { margin-left: 6px; font-size: 12px; }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
+  .toolbar input[type=search] { flex: 1; min-width: 220px; }
+  mark { background: #ffe58a; color: #1a1d1b; padding: 0 1px; border-radius: 2px; }
+</style>
+
 <h1>Aliase &amp; Weiterleitungen</h1>
 
 <div class="card">
@@ -15,32 +46,180 @@
     <input name="destination" placeholder="ziel@domain.de, weiteres@ziel.de" required style="flex:1;min-width:220px">
     <button class="primary">Anlegen</button>
   </form>
-  <p class="muted" style="margin-bottom:0">Ein Alias darf auch als Absender verwendet werden – von allen Benutzern, die als Ziel eingetragen sind.</p>
+  <p class="hint">Ein Alias darf auch als Absender verwendet werden – von allen Benutzern, die als Ziel eingetragen sind.
+    Für Weiterleitungen an externe Adressen und Verteiler an mehrere Postfächer.</p>
 </div>
 
-<div class="card table-wrap">
-  <table>
-    <tr><th>Adresse</th><th>Ziel</th><th>Status</th><th></th></tr>
-    {% for a in aliases %}
-    <tr>
-      <td><strong>{{ a.source }}</strong>{% if a.source.startswith('@') %} <span class="pill">Catch-All</span>{% endif %}</td>
-      <td>{{ a.destination }}</td>
+<div class="toolbar">
+  <input type="search" id="q" placeholder="Suchen: Adresse, Empfänger, Domain …  (Taste /)" autocomplete="off">
+  <span class="muted" id="hits"></span>
+  <button type="button" class="small" id="open-all">Alle aufklappen</button>
+  <button type="button" class="small" id="close-all">Alle zuklappen</button>
+</div>
+
+<div class="card flush table-wrap">
+  <table class="valign-top grouped">
+    <thead><tr><th>Adresse</th><th>Ziel</th><th>Status</th><th>Senden erlaubt</th><th></th></tr></thead>
+    {% for domain, items in aliases|groupby('domain') %}
+    <tbody data-domain="{{ domain }}">
+    {{ group_head(domain, items|length, 5) }}
+    {% for a in items %}
+    <tr class="item">
+      <td><strong class="s">{{ a.source }}</strong>{% if a.source.startswith('@') %} <span class="pill">Catch-All</span>{% endif %}</td>
+      <td class="s">{{ a.destination }}</td>
       <td><span class="pill {{ 'on' if a.active }}">{{ 'aktiv' if a.active else 'inaktiv' }}</span></td>
+      <td>{% if not a.source.startswith('@') %}{{ policy_link(a.source) }}{% endif %}</td>
       <td class="actions">
         <form class="inline" method="post" action="{{ url_for('alias_toggle', aid=a.id) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button>{{ 'Deaktivieren' if a.active else 'Aktivieren' }}</button>
+          <button class="small">{{ 'Deaktivieren' if a.active else 'Aktivieren' }}</button>
         </form>
         <form class="inline" method="post" action="{{ url_for('alias_delete', aid=a.id) }}"
               onsubmit="return confirm('Alias löschen?')">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="danger">Löschen</button>
+          <button class="small danger">Löschen</button>
         </form>
       </td>
     </tr>
+    {% endfor %}
+    </tbody>
     {% else %}
-    <tr><td colspan="4" class="muted">Noch keine Aliase.</td></tr>
+    <tbody><tr><td colspan="5" class="muted">Noch keine Aliase.</td></tr></tbody>
     {% endfor %}
   </table>
 </div>
+
+{% if ldap_alias_enabled %}
+<h2 style="font-size:18px;margin:32px 0 6px">Verteiler aus LDAP</h2>
+<p class="lead" style="margin-top:0">Einträge unter <code>{{ ldap_alias_base }}</code>, deren <code>{{ alias_attr }}</code> eine Mailadresse ist.
+  Die <code>{{ mail_attr }}</code>-Werte sind die Empfänger. Pflege in phpLDAPadmin, Änderungen gelten sofort.</p>
+
+{% if ldap_error %}<div class="flash error">LDAP-Fehler: {{ ldap_error }}</div>{% endif %}
+
+<div class="card flush table-wrap">
+  <table class="valign-top grouped">
+    <thead><tr><th>Verteiler</th><th>Empfänger</th><th>Senden erlaubt</th><th></th></tr></thead>
+    {% for domain, items in ldap_lists|groupby('domain') %}
+    <tbody data-domain="{{ domain }}">
+    {{ group_head(domain, items|length, 4) }}
+    {% for a in items %}
+    <tr class="item">
+      <td><strong class="s">{{ a.source }}</strong>{% if a.source.startswith('@') %} <span class="pill">Catch-All</span>{% endif %}
+        <span class="sub" style="word-break:break-all">{{ a.dn }}</span></td>
+      <td><span class="s">{% for d in a.destinations[:8] %}{{ d }}{% if not loop.last %}<br>{% endif %}{% endfor %}</span>
+        {% if a.destinations|length > 8 %}<details class="more"><summary>+ {{ a.destinations|length - 8 }} weitere</summary>
+          <span class="s">{% for d in a.destinations[8:] %}{{ d }}{% if not loop.last %}<br>{% endif %}{% endfor %}</span></details>{% endif %}
+        {% if a.destinations|length > 1 %}<div class="muted" style="font-size:12px;margin-top:4px">{{ a.destinations|length }} Empfänger</div>{% endif %}</td>
+      <td>{% if not a.source.startswith('@') %}{{ policy_link(a.source) }}{% endif %}</td>
+      <td class="actions">
+        {% if a.domain not in active_domains %}<span class="pill warn" title="Mails an diese Adresse werden nicht angenommen">Domain nicht aktiv</span>
+        {% else %}<span class="pill on">LDAP</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+    {% else %}
+    <tbody><tr><td colspan="4" class="muted">Keine Verteiler in LDAP gefunden.</td></tr></tbody>
+    {% endfor %}
+  </table>
+  <p class="hint">Empfänger können auch externe Adressen sein. Mit der Verteiler-Adresse senden darf nur, wer unter
+    <a href="{{ url_for('senders') }}">Absender</a> ausdrücklich freigegeben ist.</p>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  const q = document.getElementById('q'), hits = document.getElementById('hits');
+  const groups = Array.from(document.querySelectorAll('table.grouped tbody[data-domain]'));
+  const KEY = 'aliases-open';
+  const store = {
+    get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
+    set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
+  };
+  // Aufgeklappt-Zustand: gemerkt, sonst bei vielen Einträgen zu, bei wenigen offen
+  const total = document.querySelectorAll('table.grouped tr.item').length;
+  let open = store.get();
+  if (!Array.isArray(open)) open = total > 40 ? [] : groups.map(g => g.dataset.domain);
+  open = new Set(open);
+  const saveOpen = () => store.set(Array.from(open));
+  const applyOpen = () => groups.forEach(g => g.classList.toggle('closed', !open.has(g.dataset.domain)));
+
+  // Originaltext für Hervorhebung merken
+  document.querySelectorAll('table.grouped .s').forEach(el => { el.dataset.html = el.innerHTML; });
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  document.querySelectorAll('table.grouped').forEach(t => {
+    const cols = t.querySelector('thead tr').children.length;
+    const tb = document.createElement('tbody');
+    tb.className = 'nohit-body';
+    tb.innerHTML = '<tr class="nohit"><td colspan="' + cols + '">Keine Treffer.</td></tr>';
+    tb.hidden = true;
+    t.appendChild(tb);
+  });
+
+  function filter() {
+    const term = q.value.trim().toLowerCase();
+    const re = term ? new RegExp('(' + esc(term).replace(/&/g, '&amp;') + ')', 'gi') : null;
+    let shown = 0;
+    groups.forEach(g => {
+      const domMatch = term && g.dataset.domain.includes(term);
+      let n = 0;
+      g.querySelectorAll('tr.item').forEach(tr => {
+        const hit = !term || domMatch || tr.textContent.toLowerCase().includes(term);
+        tr.classList.toggle('hidden', !hit);
+        if (hit) n++;
+        tr.querySelectorAll('details.more').forEach(d => {
+          d.open = !!term && !domMatch && d.textContent.toLowerCase().includes(term);
+        });
+        tr.querySelectorAll('.s').forEach(el => {
+          // nur Textteile markieren, nicht HTML-Tags
+          el.innerHTML = re ? el.dataset.html.replace(/(^|>)([^<]*)/g,
+            (m, a, txt) => a + txt.replace(re, '<mark>$1</mark>')) : el.dataset.html;
+        });
+      });
+      shown += n;
+      const c = g.querySelector('.gcount');
+      c.textContent = term ? n + ' von ' + c.dataset.total : c.dataset.total;
+      g.classList.toggle('empty', !!term && n === 0);
+    });
+    document.querySelectorAll('table.grouped').forEach(t => {
+      const any = t.querySelector('tbody[data-domain]');
+      t.querySelector('.nohit-body').hidden = !term || !any ||
+        !!t.querySelector('tbody[data-domain]:not(.empty)');
+    });
+    if (term) {
+      groups.forEach(g => g.classList.remove('closed'));   // Treffer immer zeigen
+      hits.textContent = shown + ' Treffer';
+    } else {
+      applyOpen();
+      hits.textContent = '';
+    }
+    const url = new URL(location);
+    term ? url.searchParams.set('q', q.value.trim()) : url.searchParams.delete('q');
+    history.replaceState(null, '', url);
+  }
+
+  groups.forEach(g => g.querySelector('tr.ghead').addEventListener('click', () => {
+    const d = g.dataset.domain, closed = g.classList.toggle('closed');
+    // dieselbe Domain in beiden Tabellen gemeinsam auf-/zuklappen
+    groups.filter(x => x.dataset.domain === d).forEach(x => x.classList.toggle('closed', closed));
+    closed ? open.delete(d) : open.add(d);
+    saveOpen();
+  }));
+  document.getElementById('open-all').onclick = () => {
+    open = new Set(groups.map(g => g.dataset.domain)); saveOpen(); q.value = ''; filter();
+  };
+  document.getElementById('close-all').onclick = () => {
+    open = new Set(); saveOpen(); q.value = ''; filter();
+  };
+  q.addEventListener('input', filter);
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; filter(); } });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); q.focus(); }
+  });
+
+  q.value = new URLSearchParams(location.search).get('q') || '';
+  filter();
+})();
+</script>
 {% endblock %}

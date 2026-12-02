@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Mail {{ qid }}{% endblock %}
+{% block content %}
+<h1>Mail <code>{{ qid }}</code></h1>
+<p class="lead"><a href="{{ url_for('queue') }}">← zurück zur Warteschlange</a></p>
+
+<div class="card">
+  <form class="row" method="post" action="{{ url_for('queue_action') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="ids" value="{{ qid }}">
+    <input type="hidden" name="back" value="{{ url_for('queue') }}">
+    <button class="small" name="action" value="retry">Erneut senden</button>
+    <button class="small" name="action" value="hold">Anhalten</button>
+    <button class="small" name="action" value="release">Freigeben</button>
+    <button class="small danger" name="action" value="delete" onclick="return confirm('Mail endgültig löschen?')">Löschen</button>
+  </form>
+</div>
+
+{% for label, content in sections %}
+<div class="card">
+  <h2>{{ label }}</h2>
+  <pre style="max-height:520px;overflow:auto;margin:0">{{ content }}</pre>
+</div>
+{% endfor %}
+{% if truncated %}<p class="hint">Die Mail ist größer als 200 KB und wird nur gekürzt angezeigt.</p>{% endif %}
+{% endblock %}

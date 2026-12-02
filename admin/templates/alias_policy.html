@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Senden an {{ address }}{% endblock %}
+{% block content %}
+<h1>Wer darf an <code>{{ address }}</code> senden?</h1>
+<p class="lead"><a href="{{ url_for('aliases') }}">← zurück zu den Aliasen</a></p>
+
+{% set mode = request.form.get('mode') or (policy.mode if policy else 'all') %}
+<form class="card" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="address" value="{{ address }}">
+
+  <p><label class="check"><input type="radio" name="mode" value="all" {{ 'checked' if mode == 'all' }}> Alle</label>
+    <span class="sub" style="margin-left:26px">Jeder, auch von außen, darf an diese Adresse schreiben.</span></p>
+  <p><label class="check"><input type="radio" name="mode" value="internal" {{ 'checked' if mode == 'internal' }}> Nur interne Benutzer</label>
+    <span class="sub" style="margin-left:26px">Nur wer sich an diesem Server anmeldet (Versand über Port 465/587). Mails von außen werden abgelehnt.</span></p>
+  <p><label class="check"><input type="radio" name="mode" value="selected" {{ 'checked' if mode == 'selected' }}> Nur ausgewählte Absender</label>
+    <span class="sub" style="margin-left:26px">Nur die unten eingetragenen Logins. <code>@domain.tld</code> erlaubt alle Benutzer dieser Domain.</span></p>
+
+  <p><label>Erlaubte Absender (Login = Mailadresse, eine pro Zeile)<br>
+    <textarea name="allowed" rows="8" style="width:100%;resize:vertical" placeholder="chef@mfrlab.org&#10;sekretariat@mfrlab.org&#10;@mfrlab.org">{{ allowed }}</textarea></label></p>
+
+  <button class="primary">Speichern</button>
+</form>
+
+{% if members %}
+<div class="card">
+  <h2>Empfänger dieser Adresse</h2>
+  <p class="hint" style="margin-top:0">Zum Übernehmen anklicken.</p>
+  <p style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0">
+    {% for m in members %}<button type="button" class="small" onclick="addSender('{{ m }}')">{{ m }}</button>{% endfor %}
+  </p>
+</div>
+{% endif %}
+
+<p class="hint">Geprüft wird der Login, nicht die Absenderadresse – eine gefälschte Absenderadresse hilft also nicht.
+  Wer nicht berechtigt ist, bekommt beim Senden die Fehlermeldung „Keine Berechtigung, an diese Adresse zu senden“.</p>
+
+<script>
+  function addSender(m) {
+    const t = document.querySelector('textarea[name=allowed]');
+    const lines = t.value.split(/\s+/).filter(Boolean);
+    if (!lines.includes(m)) { lines.push(m); t.value = lines.join('\n'); }
+    document.querySelector('input[value=selected]').checked = true;
+  }
+</script>
+{% endblock %}

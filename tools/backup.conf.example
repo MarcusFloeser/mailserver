@@ -1,0 +1,31 @@
+# Einstellungen für tools/backup.sh und tools/restore-mail.sh
+# Kopieren nach tools/backup.conf und anpassen:  cp tools/backup.conf.example tools/backup.conf
+
+# Ordner auf dieser VM, in dem das (verschlüsselte) restic-Repository liegt.
+# Von hier per rsync nach außen kopieren – NACH dem Backup-Lauf (siehe README).
+BACKUP_REPO=/backup/mailserver-restic
+
+# Datei mit dem Repository-Passwort (nur root lesbar). OHNE dieses Passwort sind die
+# Backups wertlos – zusätzlich AUSSERHALB des Servers aufbewahren (Passwortmanager)!
+#   openssl rand -base64 32 > /root/.mailserver-restic-password && chmod 600 /root/.mailserver-restic-password
+RESTIC_PASSWORD_FILE=/root/.mailserver-restic-password
+
+# Aufbewahrung der Stände
+KEEP_DAILY=14
+KEEP_WEEKLY=8
+KEEP_MONTHLY=12
+
+# Fehlermeldungen (und auf Wunsch Erfolgsmeldungen) per Mail über den eigenen Mailserver
+ALERT_MAIL=admin@example.com
+NOTIFY_ON_SUCCESS=no
+
+# Optional: Befehl nach erfolgreichem Backup, z. B. das rsync nach außen.
+# Läuft nur, wenn das Backup fehlerfrei war, und während keine Sicherung schreibt.
+#POST_COMMAND="rsync -a --delete /backup/mailserver-restic/ backup@nas.lan:/volume1/mailserver-restic/"
+POST_COMMAND=
+
+# restic-Image (feste Version)
+RESTIC_IMAGE=restic/restic:0.17.3
+
+# Projektname der Docker-Volumes (leer = aus .env bzw. Ordnername)
+COMPOSE_PROJECT=

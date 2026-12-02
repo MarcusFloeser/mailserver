@@ -1,0 +1,11 @@
+[Unit]
+Description=Mailserver-Backup täglich
+
+[Timer]
+OnCalendar=*-*-* 02:30
+# nachholen, falls die VM zur geplanten Zeit aus war
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

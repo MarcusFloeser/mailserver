@@ -1,0 +1,17 @@
+# Verteiler aus LDAP
+#
+#   dn: cn=team@example.com,ou=verteiler,dc=example,dc=com
+#   cn: team@example.com      <- Verteiler-Adresse (weitere cn-Werte = weitere Adressen)
+#   mail: anna@example.com    <- Empfänger
+#   mail: hans@example.com    <- Empfänger (auch externe Adressen möglich)
+server_host = ${LDAP_URI}
+version = 3
+bind = yes
+bind_dn = ${LDAP_BIND_DN}
+bind_pw = ${LDAP_BIND_PW}
+tls_ca_cert_file = ${LDAP_CA_FILE}
+tls_require_cert = ${LDAP_TLS_REQCERT_POSTFIX}
+search_base = ${LDAP_ALIAS_BASE_DN}
+scope = sub
+query_filter = ${LDAP_ALIAS_FILTER}
+result_attribute = ${LDAP_MAIL_ATTR}

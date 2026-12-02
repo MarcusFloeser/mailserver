@@ -7,7 +7,7 @@
 <div class="card">
   <form class="row" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    {% if email != user %}<input type="hidden" name="user" value="{{ email }}">{% endif %}
+    <input type="hidden" name="user" value="{{ email }}">
     <span>Wenn</span>
     <select name="field">{% for k, f in fields.items() %}<option value="{{ k }}">{{ f[0] }}</option>{% endfor %}</select>
     <select name="op">{% for k, o in ops.items() %}<option value="{{ k }}">{{ o[0] }}</option>{% endfor %}</select>
@@ -17,10 +17,10 @@
     <input name="target" id="target" placeholder="Ordner, z. B. Newsletter" style="min-width:180px">
     <button class="primary">Hinzufügen</button>
   </form>
-  <p class="muted" style="margin-bottom:0">Unterordner mit „/“, z. B. <code>Kunden/Müller</code>. Fehlende Ordner werden angelegt.</p>
+  <p class="hint">Unterordner mit „/“, z. B. <code>Kunden/Müller</code>. Fehlende Ordner werden angelegt.</p>
 </div>
 
-<div class="card table-wrap">
+<div class="card flush table-wrap">
   <table>
     <tr><th>#</th><th>Bedingung</th><th>Aktion</th><th></th></tr>
     {% for r in rules %}
@@ -34,8 +34,8 @@
         <form class="inline" method="post" action="{{ url_for('filter_change', idx=i, op=op) }}"
               {% if op == 'delete' %}onsubmit="return confirm('Regel löschen?')"{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          {% if email != user %}<input type="hidden" name="user" value="{{ email }}">{% endif %}
-          <button class="{{ 'danger' if op == 'delete' }}">{{ label }}</button>
+          <input type="hidden" name="user" value="{{ email }}">
+          <button class="small {{ 'danger' if op == 'delete' }}">{{ label }}</button>
         </form>
         {% endfor %}
       </td>
@@ -44,7 +44,7 @@
     <tr><td colspan="4" class="muted">Noch keine Regeln.</td></tr>
     {% endfor %}
   </table>
-  <p class="muted" style="margin-bottom:0">Regeln werden von oben nach unten geprüft. Nach „verschieben“, „weiterleiten (ohne Kopie)“
+  <p class="hint">Regeln werden von oben nach unten geprüft. Nach „verschieben“, „weiterleiten (ohne Kopie)“
     und „löschen“ ist Schluss, die übrigen Aktionen lassen weitere Regeln zu.</p>
 </div>
 

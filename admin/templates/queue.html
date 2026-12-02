@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Warteschlange{% endblock %}
+{% block content %}
+<h1>Mail-Warteschlange</h1>
+<p class="lead">Mails, die Postfix noch nicht zustellen konnte.
+  Normalerweise ist die Liste leer oder enthält nur wenige zurückgestellte Mails.</p>
+
+{% if error %}<div class="flash error">Warteschlange nicht abrufbar (Mail-Container): {{ error }}</div>{% endif %}
+
+<style>
+  .qstats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .qstats a { text-decoration: none; }
+  .qstats .pill { font-size: 13px; padding: 2px 12px; }
+  .qstats .pill.sel { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  .q td { font-size: 14px; }
+  .q .id { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  .q .reason { display: block; color: var(--warn); font-size: 12px; margin-top: 2px; word-break: break-word; }
+  .q td.chk, .q th.chk { width: 32px; padding-right: 0; }
+  .bulk { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 12px 20px;
+          border-top: 1px solid var(--line); background: var(--raised); }
+</style>
+
+<div class="qstats">
+  <a href="{{ url_for('queue', q=q) }}"><span class="pill {{ 'sel' if not which }}">Alle · {{ total }}</span></a>
+  {% for key in ['deferred', 'active', 'hold', 'incoming'] %}{% if counts.get(key) %}
+  <a href="{{ url_for('queue', which=key, q=q) }}"><span class="pill {{ 'sel' if which == key }}">{{ names[key] }} · {{ counts[key] }}</span></a>
+  {% endif %}{% endfor %}
+</div>
+
+<div class="card">
+  <form class="row" method="get">
+    {% if which %}<input type="hidden" name="which" value="{{ which }}">{% endif %}
+    <input name="q" value="{{ q }}" placeholder="Suche nach Absender, Empfänger oder Queue-ID" style="flex:1;min-width:220px">
+    <button>Suchen</button>
+    {% if q %}<a class="btn" href="{{ url_for('queue', which=which) }}">Zurücksetzen</a>{% endif %}
+  </form>
+  {% if counts.get('deferred') %}
+  <form class="row" method="post" action="{{ url_for('queue_action') }}" style="margin-top:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="flush">
+    <button class="small">Alle zurückgestellten jetzt erneut senden</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if top_senders %}
+<div class="card">
+  <h2>Auffällige Absender</h2>
+  <p class="hint" style="margin-top:0">Viele Mails desselben Absenders in der Warteschlange deuten oft auf Spam oder Rückläufer hin.</p>
+  <table>
+    {% for n, s in top_senders %}
+    <tr>
+      <td><strong>{{ s }}</strong></td>
+      <td class="muted">{{ n }} Mails</td>
+      <td class="actions">
+        <a class="btn small" href="{{ url_for('queue', q=s if s != '<>' else '') }}">Anzeigen</a>
+        <form class="inline" method="post" action="{{ url_for('queue_action') }}"
+              onsubmit="return confirm('Alle {{ n }} Mails von {{ s }} endgültig löschen?')">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="action" value="delete">
+          <input type="hidden" name="sender" value="{{ s }}">
+          <button class="small danger">Alle löschen</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('queue_action') }}" id="bulk">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+  <div class="card flush">
+    <div class="table-wrap">
+    <table class="q">
+      <tr>
+        <th class="chk"><input type="checkbox" id="all" aria-label="Alle auswählen"></th>
+        <th>Eingang</th><th>Absender</th><th>Empfänger</th><th>Größe</th><th>Status</th>
+      </tr>
+      {% for it in items %}
+      <tr>
+        <td class="chk"><input type="checkbox" name="ids" value="{{ it.queue_id }}" aria-label="{{ it.queue_id }} auswählen"></td>
+        <td style="white-space:nowrap">{{ it.arrival }}
+          <a class="id sub" href="{{ url_for('queue_item', qid=it.queue_id) }}">{{ it.queue_id }}</a></td>
+        <td style="word-break:break-all">{{ it.sender or '<>' }}</td>
+        <td style="word-break:break-all">
+          {% for r in it.recipients %}{{ r.address }}{% if r.delay_reason %}<span class="reason">{{ r.delay_reason }}</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}
+        </td>
+        <td class="muted" style="white-space:nowrap">{{ it.message_size|filesize }}</td>
+        <td><span class="pill {{ 'warn' if it.queue_name == 'deferred' else 'on' if it.queue_name == 'active' else '' }}">{{ names.get(it.queue_name, it.queue_name) }}</span></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">{% if q or which %}Keine passenden Mails.{% else %}Die Warteschlange ist leer.{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+    </div>
+    {% if items %}
+    <div class="bulk">
+      <span class="muted">Ausgewählte:</span>
+      <button class="small" name="action" value="retry">Erneut senden</button>
+      <button class="small" name="action" value="hold">Anhalten</button>
+      <button class="small" name="action" value="release">Freigeben</button>
+      <button class="small danger" name="action" value="delete"
+              onclick="return confirm('Ausgewählte Mails endgültig löschen?')">Löschen</button>
+    </div>
+    {% endif %}
+  </div>
+</form>
+
+<p class="hint">Zurückgestellte Mails versucht Postfix automatisch erneut zuzustellen und gibt sie nach 5 Tagen
+  mit einer Fehlermeldung an den Absender zurück. „Anhalten“ parkt eine Mail, bis sie freigegeben oder gelöscht wird.</p>
+
+<script>
+  document.getElementById('all')?.addEventListener('change', e => {
+    document.querySelectorAll('#bulk input[name=ids]').forEach(c => c.checked = e.target.checked);
+  });
+</script>
+{% endblock %}

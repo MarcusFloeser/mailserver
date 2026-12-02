@@ -1,0 +1,19 @@
+# Nur nötig, wenn OpenLDAP als Container auf DEMSELBEN Docker-Host läuft:
+# hängt mail, admin und radicale zusätzlich an das Docker-Netz des LDAP-Stacks,
+# damit LDAP_URI den Containernamen verwenden kann (z. B. ldap://openldap:389).
+#
+# Aktivieren in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ldap-local.yml
+#   LDAP_DOCKER_NETWORK=openldap_default      (Name per "docker network ls")
+services:
+  mail:
+    networks: [ldap]
+  admin:
+    networks: [ldap]
+  radicale:
+    networks: [ldap]
+
+networks:
+  ldap:
+    external: true
+    name: ${LDAP_DOCKER_NETWORK:?LDAP_DOCKER_NETWORK in .env setzen}
