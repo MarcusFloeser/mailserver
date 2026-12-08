@@ -21,6 +21,15 @@ if cal:
                         "C:supported-calendar-component-set": "VEVENT,VJOURNAL,VTODO"}
 if book:
     cols["kontakte"] = {"tag": "VADDRESSBOOK", "D:displayname": book}
+# Geburtstagskalender gleich mit anlegen (zunächst leer), damit ihn das Mailprogramm schon
+# beim Einrichten findet; die Weboberfläche füllt ihn danach aus den Adressbüchern
+if os.environ.get("DAV_BIRTHDAYS", "true").lower() in ("1", "true", "yes", "on"):
+    cols["geburtstage"] = {
+        "tag": "VCALENDAR",
+        "D:displayname": os.environ.get("DAV_BIRTHDAY_CALENDAR", "Geburtstage").strip() or "Geburtstage",
+        "C:supported-calendar-component-set": "VEVENT",
+        "ICAL:calendar-color": "#E8A33D",
+        "C:calendar-description": "Automatisch aus den Adressbüchern erzeugt – Änderungen hier werden überschrieben."}
 # configparser: % verdoppeln
 print(json.dumps(cols, ensure_ascii=False).replace("%", "%%") if cols else "")
 PY
@@ -66,6 +75,7 @@ chmod 600 /etc/radicale/config
 # Volume gehört beim ersten Start oft root -> für radicale beschreibbar machen
 mkdir -p /data/collections
 chown radicale:radicale /data
-[ "$(stat -c %u /data/collections)" = "5232" ] || chown -R radicale:radicale /data/collections
+# Alles, was andere (Weboberfläche, Import-Skripte) als root angelegt haben, Radicale übergeben
+find /data/collections ! -user radicale -exec chown radicale:radicale {} + 2>/dev/null || true
 
 exec su-exec radicale python -m radicale --config /etc/radicale/config

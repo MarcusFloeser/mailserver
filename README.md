@@ -359,6 +359,14 @@ Die Weboberfläche schreibt die Listen nach `config_db/rspamd/*.map`, rspamd lä
 Änderungen innerhalb etwa einer Minute selbst nach. In der rspamd-Oberfläche erscheinen
 Treffer als Symbole `SPAMLIST_…`.
 
+## Rundmail an alle Postfächer
+
+Weboberfläche → **Rundmail**: Betreff und Text (reiner Text), Absender, optional Auswahl der
+Domains. „Testmail an mich“ schickt sie zuerst nur an den angemeldeten Admin. Die Mail wird per
+`doveadm save` direkt in den Posteingang gelegt – kein SMTP, kein Spamfilter, keine
+Weiterleitung, keine Abwesenheitsantwort. Postfächer ohne Platz (Quota voll) werden gemeldet.
+Gesendete Rundmails stehen mit Datum und Empfängerzahl im Verlauf darunter.
+
 ## Papierkorb und Spam-Ordner automatisch leeren
 
 Der Mail-Container löscht täglich um `CLEANUP_TIME` (Standard 03:30) in allen Postfächern
@@ -396,14 +404,16 @@ Mailinglisten und automatische Mails bekommen keine Antwort.
 
 Die Reihenfolge ist mit ↑/↓ änderbar. Änderungen gelten sofort für neu eingehende Mails.
 
-**Technik:** Die Weboberfläche speichert die Einstellungen in SQLite und erzeugt daraus
-`~/sieve/webui.sieve` im Postfach (aktiv über `~/.dovecot.sieve`). Dovecot/Pigeonhole führt
-das Skript bei der Zustellung aus.
+**Reihenfolge bei jeder Mail:** 1. Spam nach Junk → 2. Abwesenheit/Filter der Weboberfläche
+(`~/sieve-admin/webui.sieve`, per `sieve_before2`) → 3. das aktive eigene Skript des Benutzers.
+Beides wirkt also gleichzeitig. Eine Admin-Regel mit „verschieben“, „weiterleiten (ohne Kopie)“
+oder „löschen“ beendet die Verarbeitung, das Benutzerskript greift für diese Mail dann nicht.
 
-**ManageSieve (Port 4190):** Wer lieber eigene Skripte schreibt (z. B. Thunderbird-Add-on
-„Sieve"), kann das. Es ist aber immer nur **ein** Skript aktiv. Aktiviert jemand im Client ein
-eigenes Skript, zeigt die Weboberfläche einen Hinweis, und Speichern in der Weboberfläche
-aktiviert wieder deren Skript.
+**Skripte der Benutzer (ManageSieve, Port 4190):** Unter Postfächer → **Sieve-Skripte** sieht
+der Admin alle Skripte, die ein Benutzer z. B. mit dem Thunderbird-Add-on „Sieve“ angelegt hat,
+und kann sie bearbeiten (Prüfung vor dem Speichern), aktivieren/deaktivieren, umbenennen,
+löschen oder neu anlegen. Die Postfachliste zeigt das aktive Skript sowie darin enthaltene
+Weiterleitungen (→ Adresse) und Abwesenheitsnotizen. Aktiv ist pro Benutzer höchstens ein Skript.
 
 **Weiterleitungen** nach extern laufen ohne SRS. Damit SPF beim Ziel passt, wird die Adresse
 des Empfängers als Envelope-Absender verwendet. Für Weiterleitungen an Gmail & Co. ist DKIM
@@ -411,8 +421,8 @@ des Empfängers als Envelope-Absender verwendet. Für Weiterleitungen an Gmail &
 
 ```bash
 # Skript eines Benutzers prüfen / testweise kompilieren
-docker compose exec mail sh -c 'cat /var/mail/example.com/anna/sieve/webui.sieve'
-docker compose exec -u vmail mail sievec /var/mail/example.com/anna/sieve/webui.sieve
+docker compose exec mail sh -c 'cat /var/mail/example.com/anna/sieve-admin/webui.sieve'
+docker compose exec mail sh -c 'ls -la /var/mail/example.com/anna/sieve/ /var/mail/example.com/anna/.dovecot.sieve'
 ```
 
 ## Speicherlimits (Quota)

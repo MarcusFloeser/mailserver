@@ -50,11 +50,15 @@
       <td>
         <div class="addr">{{ m.email }}</div>
         {% if m.name %}<span class="sub">{{ m.name }}</span>{% endif %}
-        {% if m.vacation or m.rule_count %}
+        {% if m.vacation or m.rule_count or m.user_script %}
         <div class="badges">
           {% if m.vacation == 'aktiv' %}<span class="pill warn">Abwesend</span>{% endif %}
           {% if m.vacation == 'geplant' %}<span class="pill">Abwesenheit geplant</span>{% endif %}
           {% if m.rule_count %}<span class="pill">{{ m.rule_count }} Filter</span>{% endif %}
+          {% if m.user_script %}<a href="{{ url_for('user_sieve', user=m.email, script=m.user_script) }}"
+             class="pill" title="Eigenes Sieve-Skript des Benutzers (z. B. aus Thunderbird)">Skript: {{ m.user_script }}</a>{% endif %}
+          {% if m.user_vacation %}<span class="pill warn" title="Abwesenheitsnotiz im eigenen Skript des Benutzers">Abwesenheit (Benutzer)</span>{% endif %}
+          {% for r in m.user_redirects %}<span class="pill warn" title="Weiterleitung im eigenen Skript des Benutzers">→ {{ r }}</span>{% endfor %}
         </div>
         {% endif %}
       </td>
@@ -90,6 +94,7 @@
       <td class="actions">
         <a class="btn small" href="{{ url_for('vacation', user=m.email) }}">Abwesenheit</a>
         <a class="btn small" href="{{ url_for('filters', user=m.email) }}">Filter</a>
+        <a class="btn small" href="{{ url_for('user_sieve', user=m.email) }}">Sieve-Skripte</a>
       </td>
     </tr>
     {% else %}

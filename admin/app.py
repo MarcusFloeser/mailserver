@@ -123,6 +123,18 @@ def init_db():
             data TEXT NOT NULL,
             updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        -- Rundmails an alle Postfächer (Verlauf)
+        CREATE TABLE IF NOT EXISTS broadcasts (
+            id INTEGER PRIMARY KEY,
+            created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            admin TEXT NOT NULL,
+            sender TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            body TEXT NOT NULL,
+            target TEXT NOT NULL,
+            sent INTEGER NOT NULL DEFAULT 0,
+            failed TEXT NOT NULL DEFAULT ''
+        );
         -- Spamfilter: Positiv-/Negativliste (daraus entstehen die Map-Dateien für rspamd)
         --   list: white | black    kind: addr | domain | ip
         CREATE TABLE IF NOT EXISTS spam_lists (
@@ -815,7 +827,7 @@ def save_settings(email, settings):
                  "ON CONFLICT(email) DO UPDATE SET data = excluded.data, updated = CURRENT_TIMESTAMP",
                  (email, json.dumps(settings)))
     db().commit()
-    sieve.write_script(email, sieve.build_script(settings, own_addresses(email)))
+    sieve.write_script(email, sieve.build_script(settings, own_addresses(email)), settings)
 
 
 def back(endpoint, email):
@@ -879,6 +891,78 @@ def filters():
     return render_template("filters.html", email=email, rules=settings["rules"],
                            fields=sieve.FIELDS, ops=sieve.OPS, actions=sieve.ACTIONS,
                            active=sieve.active_script(email))
+
+
+def sieve_check(text):
+    """Skript vom Mail-Container prüfen lassen -> (ok, Fehlertext)."""
+    try:
+        res = queue_api("/sieve/check", {"script": text})
+        return bool(res.get("ok")), res.get("errors", "")
+    except Exception as exc:
+        return None, f"Prüfung nicht möglich: {exc}"
+
+
+@app.route("/mailbox/sieve", methods=["GET", "POST"])
+@admin_required
+def user_sieve():
+    """Sieve-Skripte des Benutzers (aus Thunderbird & Co.) ansehen und bearbeiten."""
+    email = target_user()
+    name = request.values.get("script", "").strip()
+    text, errors = None, None
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        old_name = request.form.get("old_name", "").strip() or None
+        text = request.form.get("text", "").replace("\r\n", "\n")
+        if not sieve.NAME_RE.match(name):
+            flash("Ungültiger Name (keine / oder \\, nicht mit Punkt beginnen).", "error")
+        else:
+            ok, errors = sieve_check(text)
+            if ok is False:
+                flash("Das Skript enthält Fehler und wurde nicht gespeichert.", "error")
+            else:
+                try:
+                    sieve.save_user_script(email, name, text, old_name)
+                    if request.form.get("activate") == "1":
+                        sieve.activate_user_script(email, name)
+                    flash(f"Skript „{name}“ gespeichert." + (" (Ungeprüft: " + errors + ")" if ok is None else ""),
+                          "ok" if ok else "error")
+                    return redirect(url_for("user_sieve", user=email, script=name))
+                except ValueError as exc:
+                    flash(str(exc), "error")
+    scripts = sieve.list_user_scripts(email)
+    current = next((sc for sc in scripts if sc["name"] == name), None)
+    if text is None and current:
+        text = current["text"]
+    admin_settings = load_settings(email)
+    return render_template("user_sieve.html", email=email, scripts=scripts, current=current,
+                           name=name if (current or request.method == "POST") else "",
+                           text=text if text is not None else "", errors=errors,
+                           new=request.args.get("new") == "1" or (request.method == "POST" and not current),
+                           admin_active=sieve.script_has_content(admin_settings),
+                           active=sieve.active_script(email))
+
+
+@app.post("/mailbox/sieve/<op>")
+@admin_required
+def user_sieve_change(op):
+    email = target_user()
+    name = request.form.get("script", "").strip()
+    try:
+        if op == "activate":
+            sieve.activate_user_script(email, name)
+            flash(f"„{name}“ ist jetzt aktiv.", "ok")
+        elif op == "deactivate":
+            sieve.activate_user_script(email, None)
+            flash("Kein Benutzerskript mehr aktiv.", "ok")
+        elif op == "delete":
+            sieve.delete_user_script(email, name)
+            flash(f"„{name}“ gelöscht.", "ok")
+            return redirect(url_for("user_sieve", user=email))
+        else:
+            abort(404)
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("user_sieve", user=email, script=name))
 
 
 @app.post("/mailbox/filters/<int:idx>/<op>")
@@ -1031,6 +1115,105 @@ def spamlist_delete(sid):
     return redirect(url_for("spamlists"))
 
 
+
+# ------------------------------------------------------------------ Rundmail
+# Wird per doveadm direkt in den Posteingang gelegt (nicht über SMTP): kommt sicher an,
+# löst keine Weiterleitungen und Abwesenheitsnotizen aus und landet nie im Spam.
+def build_broadcast(from_name, from_addr, to_addr, to_name, subject, body):
+    from email.message import EmailMessage
+    from email.utils import formataddr, formatdate, make_msgid
+    msg = EmailMessage()
+    msg["From"] = formataddr((from_name, from_addr)) if from_name else from_addr
+    msg["To"] = formataddr((to_name, to_addr)) if to_name else to_addr
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=from_addr.split("@", 1)[1])
+    msg["Auto-Submitted"] = "auto-generated"
+    msg["Precedence"] = "bulk"
+    msg["X-Mailserver-Rundmail"] = "1"
+    msg.set_content(body, cte="quoted-printable")
+    return msg.as_string()
+
+
+def broadcast_recipients(domains):
+    seen, out = set(), []
+    for m in ldap_mailboxes():
+        if m["email"] in seen or (domains and m["email"].split("@", 1)[1] not in domains):
+            continue
+        seen.add(m["email"])
+        out.append(m)
+    return out
+
+
+@app.route("/broadcast", methods=["GET", "POST"])
+@admin_required
+def broadcast():
+    doms = sorted(active_domains())
+    me = session.get("user", "")
+    f = {
+        "from_name": request.form.get("from_name", "Systemadministration").strip()[:100],
+        "from_addr": request.form.get("from_addr", "").strip().lower()
+                     or (f"postmaster@{doms[0]}" if doms else ""),
+        "subject": request.form.get("subject", "").strip()[:200],
+        "body": request.form.get("body", "").replace("\r\n", "\n").strip()[:50000],
+        "domains": request.form.getlist("domains") if request.method == "POST" else [],
+    }
+    try:
+        recipients = broadcast_recipients(set(f["domains"]))
+        ldap_error = None
+    except LDAPException as exc:
+        recipients, ldap_error = [], str(exc)
+
+    if request.method == "POST":
+        mode = request.form.get("mode")
+        if not EMAIL_RE.match(f["from_addr"]):
+            flash("Bitte eine gültige Absenderadresse angeben.", "error")
+        elif not f["subject"] or not f["body"]:
+            flash("Betreff und Text dürfen nicht leer sein.", "error")
+        elif mode not in ("test", "send"):
+            abort(400)
+        else:
+            if mode == "test":
+                targets = [{"email": me, "name": ""}]
+            else:
+                targets = recipients
+                if str(len(targets)) != request.form.get("confirm_count"):
+                    flash("Die Zahl der Empfänger hat sich geändert – bitte noch einmal prüfen.", "error")
+                    targets = []
+            if targets:
+                subject = ("[TEST] " if mode == "test" else "") + f["subject"]
+                msgs = [{"user": t["email"],
+                         "raw": build_broadcast(f["from_name"], f["from_addr"], t["email"], t.get("name", ""),
+                                                subject, f["body"])} for t in targets]
+                results = {}
+                try:
+                    for i in range(0, len(msgs), 50):
+                        results.update(queue_api("/broadcast", {"messages": msgs[i:i + 50]}, timeout=120)["results"])
+                except Exception as exc:
+                    flash(f"Mail-Container nicht erreichbar: {exc}", "error")
+                failed = {u: e for u, e in results.items() if e}
+                ok = len(results) - len(failed)
+                if mode == "send":
+                    db().execute("INSERT INTO broadcasts (admin, sender, subject, body, target, sent, failed) "
+                                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                 (me, f["from_addr"], f["subject"], f["body"],
+                                  ", ".join(f["domains"]) or "alle Domains", ok,
+                                  "\n".join(f"{u}: {e}" for u, e in failed.items())))
+                    db().commit()
+                if ok:
+                    flash(f"Testmail an {me} zugestellt." if mode == "test"
+                          else f"Rundmail an {ok} Postfächer zugestellt.", "ok")
+                if failed:
+                    flash("Nicht zugestellt: " + "; ".join(f"{u} ({e})" for u, e in list(failed.items())[:10])
+                          + (" …" if len(failed) > 10 else ""), "error")
+                if mode == "send" and ok and not failed:
+                    return redirect(url_for("broadcast"))
+
+    history = db().execute("SELECT * FROM broadcasts ORDER BY id DESC LIMIT 20").fetchall()
+    return render_template("broadcast.html", f=f, domains=doms, recipients=recipients,
+                           ldap_error=ldap_error, history=history, me=me)
+
+
 # ------------------------------------------------------------------ Mail-Warteschlange
 QUEUE_NAMES = {"active": "wird gesendet", "deferred": "zurückgestellt", "hold": "angehalten",
                "incoming": "eingehend", "maildrop": "eingehend"}
@@ -1038,13 +1221,13 @@ QUEUE_ACTIONS = {"delete": "gelöscht", "hold": "angehalten", "release": "freige
                  "retry": "zum erneuten Senden markiert"}
 
 
-def queue_api(path, payload=None):
+def queue_api(path, payload=None, timeout=30):
     req = urllib.request.Request(
         QUEUE_API_URL + path, method="POST" if payload is not None else "GET",
         data=json.dumps(payload).encode() if payload is not None else None,
         headers={"X-Api-Key": DOVEADM_API_KEY, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.load(resp)
     except urllib.error.HTTPError as exc:
         try:
@@ -1184,6 +1367,14 @@ def mailboxes():
             else:
                 m["vacation"] = "aktiv"
         m["rule_count"] = len(st.get("rules", []))
+        # Skripte des Benutzers (ManageSieve): aktives Skript und darin enthaltene Weiterleitungen
+        try:
+            us = [x for x in sieve.list_user_scripts(m["email"]) if x["active"]]
+        except OSError:
+            us = []
+        m["user_script"] = us[0]["name"] if us else None
+        m["user_redirects"] = us[0]["redirects"] if us else []
+        m["user_vacation"] = bool(us and us[0]["vacation"])
     total = sum(m["used"] or 0 for m in boxes)
     orphan_count = None
     if boxes and not error:
@@ -1260,6 +1451,15 @@ def mailbox_quota():
 init_db()
 with app.app_context():
     write_spam_maps()     # Map-Dateien für rspamd immer vorhanden
+    # Skripte der Weboberfläche an den neuen Ort (sieve_before2) verlegen
+    try:
+        for _r in db().execute("SELECT email, data FROM sieve_settings").fetchall():
+            _st = json.loads(json.dumps(sieve.DEFAULT_SETTINGS)); _st.update(json.loads(_r["data"]))
+            if os.path.isdir(sieve.mailbox_home(_r["email"])):
+                sieve.migrate_old_location(_r["email"])
+                sieve.write_script(_r["email"], sieve.build_script(_st, own_addresses(_r["email"])), _st)
+    except Exception as _exc:          # Volume nicht eingebunden o. Ä. – beim nächsten Speichern
+        app.logger.warning("Sieve-Umstellung: %s", _exc)
 
 if LDAP_QUOTA_ATTR:
     threading.Thread(target=ldap_quota_sync_loop, daemon=True).start()

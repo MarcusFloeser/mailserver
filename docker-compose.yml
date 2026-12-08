@@ -23,7 +23,7 @@ services:
   mail:
     build: ./mail
     restart: unless-stopped
-    image: ghcr.io/marcusfloeser/mailserver:1.0.1
+    image: ghcr.io/marcusfloeser/mailserver:1.0.2
     hostname: ${MAIL_HOSTNAME}
     env_file: .env
     ports:
@@ -45,7 +45,7 @@ services:
   # CalDAV / CardDAV
   radicale:
     build: ./radicale
-    image: ghcr.io/marcusfloeser/mailserver-radicale:1.0.1
+    image: ghcr.io/marcusfloeser/mailserver-radicale:1.0.2
     restart: unless-stopped
     env_file: .env
     ports:
@@ -57,7 +57,7 @@ services:
   # Spamfilter, Greylisting und DKIM-Signatur (Milter für Postfix)
   rspamd:
     build: ./rspamd
-    image: ghcr.io/marcusfloeser/mailserver-rspamd:1.0.1
+    image: ghcr.io/marcusfloeser/mailserver-rspamd:1.0.2
     restart: unless-stopped
     environment:
       RSPAMD_PASSWORD: ${RSPAMD_PASSWORD:?RSPAMD_PASSWORD in .env setzen}
@@ -89,7 +89,7 @@ services:
   # Kleine Verwaltungsoberfläche (Domains, Aliase, Postfach-Übersicht)
   admin:
     build: ./admin
-    image: ghcr.io/marcusfloeser/mailserver-admin:1.0.1
+    image: ghcr.io/marcusfloeser/mailserver-admin:1.0.2
     restart: unless-stopped
     env_file: .env
     ports:

@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Sieve-Skripte{% endblock %}
+{% block content %}
+<style>
+  .sv { display: grid; grid-template-columns: 280px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .sv { grid-template-columns: 1fr; } }
+  .sv-list a.item { display: block; padding: 10px 14px; border-bottom: 1px solid var(--line);
+                    color: inherit; text-decoration: none; }
+  .sv-list a.item:last-child { border-bottom: 0; }
+  .sv-list a.item.sel { background: var(--raised); }
+  .sv-list a.item .badges { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+  textarea.code { width: 100%; min-height: 420px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                  font-size: 13px; line-height: 1.5; tab-size: 4; white-space: pre; }
+  pre.err { white-space: pre-wrap; background: var(--raised); padding: 10px 12px; border-radius: 6px;
+            font-size: 13px; margin: 0 0 12px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .bar input[name=name] { min-width: 220px; }
+</style>
+
+<h1>Sieve-Skripte des Benutzers</h1>
+{% include "_target.html" %}
+
+<p class="hint" style="margin:-6px 0 18px">Skripte, die der Benutzer selbst per ManageSieve angelegt hat (z. B. mit dem
+  Sieve-Add-on in Thunderbird oder in einem Webmailer). Aktiv ist immer höchstens eines. Bei jeder Mail läuft zuerst die
+  Spam-Prüfung, dann
+  {% if admin_active %}<a href="{{ url_for('filters', user=email) }}">Abwesenheit &amp; Filter der Weboberfläche</a>{% else %}Abwesenheit &amp; Filter der Weboberfläche (derzeit keine){% endif %},
+  dann das aktive Skript hier.</p>
+
+<div class="sv">
+  <div>
+    <div class="card flush sv-list">
+      {% for sc in scripts %}
+      <a class="item {{ 'sel' if current and current.name == sc.name }}" href="{{ url_for('user_sieve', user=email, script=sc.name) }}">
+        <strong>{{ sc.name }}</strong>
+        <div class="badges">
+          {% if sc.active %}<span class="pill on">aktiv</span>{% else %}<span class="pill">inaktiv</span>{% endif %}
+          {% if sc.vacation %}<span class="pill warn">Abwesenheit</span>{% endif %}
+          {% for r in sc.redirects %}<span class="pill warn">→ {{ r }}</span>{% endfor %}
+        </div>
+      </a>
+      {% else %}
+      <div class="item muted" style="padding:12px 14px">Der Benutzer hat keine eigenen Skripte.</div>
+      {% endfor %}
+    </div>
+    <p><a class="btn small" href="{{ url_for('user_sieve', user=email, new=1) }}">+ Neues Skript</a></p>
+    {% if active %}
+    <form method="post" action="{{ url_for('user_sieve_change', op='deactivate') }}"
+          onsubmit="return confirm('Kein Skript mehr aktiv – die Filter des Benutzers greifen dann nicht mehr. Fortfahren?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="user" value="{{ email }}">
+      <input type="hidden" name="script" value="{{ active }}">
+      <button class="small">Alle deaktivieren</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div>
+    {% if current or new %}
+    <form class="card" method="post" action="{{ url_for('user_sieve') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="user" value="{{ email }}">
+      <input type="hidden" name="old_name" value="{{ current.name if current else '' }}">
+      <div class="bar" style="margin-bottom:12px">
+        <label>Name <input name="name" value="{{ name }}" required placeholder="z. B. weiterleitung"></label>
+        {% if current and current.active %}<span class="pill on">aktiv</span>
+        {% else %}<label class="check"><input type="checkbox" name="activate" value="1" {{ 'checked' if new and not active }}> nach dem Speichern aktivieren</label>{% endif %}
+      </div>
+      {% if errors %}<pre class="err">{{ errors }}</pre>{% endif %}
+      <textarea class="code" name="text" spellcheck="false" placeholder='require ["fileinto"];
+if header :contains "subject" "Rechnung" {
+    fileinto "Rechnungen";
+}'>{{ text }}</textarea>
+      <div class="bar" style="margin-top:12px">
+        <button class="primary">Prüfen &amp; speichern</button>
+        <span class="hint" style="margin:0">Das Skript wird vor dem Speichern auf Fehler geprüft; fehlerhafte Skripte werden nicht gespeichert.</span>
+      </div>
+      {% if current %}
+      <p class="hint">Zuletzt geändert: {{ current.changed }}.
+        Der Benutzer sieht Änderungen beim nächsten Öffnen seines Filter-Editors; öffnet er das Skript dort gerade,
+        kann er sie beim Speichern überschreiben.</p>
+      {% endif %}
+    </form>
+    {% if current %}
+    <div class="bar">
+      {% if not current.active %}
+      <form class="inline" method="post" action="{{ url_for('user_sieve_change', op='activate') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="user" value="{{ email }}">
+        <input type="hidden" name="script" value="{{ current.name }}">
+        <button class="small">Aktivieren</button>
+      </form>
+      {% else %}
+      <form class="inline" method="post" action="{{ url_for('user_sieve_change', op='deactivate') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="user" value="{{ email }}">
+        <input type="hidden" name="script" value="{{ current.name }}">
+        <button class="small">Deaktivieren</button>
+      </form>
+      {% endif %}
+      <form class="inline" method="post" action="{{ url_for('user_sieve_change', op='delete') }}"
+            onsubmit="return confirm('Skript „{{ current.name }}“ endgültig löschen?')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="user" value="{{ email }}">
+        <input type="hidden" name="script" value="{{ current.name }}">
+        <button class="small danger">Löschen</button>
+      </form>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="card muted">Links ein Skript auswählen{% if not scripts %} oder ein neues anlegen{% endif %}.</div>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  // Tab-Taste im Editor rückt ein statt das Feld zu verlassen
+  document.querySelectorAll('textarea.code').forEach(t => t.addEventListener('keydown', e => {
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      const s = t.selectionStart;
+      t.setRangeText('    ', s, t.selectionEnd, 'end');
+    }
+  }));
+</script>
+{% endblock %}

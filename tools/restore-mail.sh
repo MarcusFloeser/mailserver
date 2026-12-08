@@ -106,7 +106,9 @@ restic_run restore $(snap_args "$SNAP") --target "/restore-target/.restore/$TS" 
 
 docker compose exec -T mail test -d "$MD" \
     || die "Postfach $ADDR ist in diesem Stand nicht enthalten (tools/restore-mail.sh list)"
-docker compose exec -T mail chown -R 5000:5000 "$TMP"
+# restic legt die Zwischenordner als root mit 0700 an – Dovecot (vmail) muss hinein
+docker compose exec -T mail sh -c 'chown 5000:5000 /var/mail/.restore && chmod 750 /var/mail/.restore && chown -R 5000:5000 "$1"' _ "$TMP" \
+    || die "Rechte für $TMP konnten nicht gesetzt werden"
 
 if [ "$FOLDER" = "-" ]; then
     QUERY=(all)

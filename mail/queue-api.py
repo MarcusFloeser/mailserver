@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 API_KEY = os.environ.get("DOVEADM_API_KEY", "")
@@ -56,6 +57,36 @@ def queue_action(action, ids):
             done += rc == 0
         return done, ""
     raise ValueError("unbekannte Aktion")
+
+
+def sieve_check(script):
+    """Sieve-Skript mit sievec übersetzen; Fehlermeldungen ohne Temp-Pfade zurückgeben."""
+    if len(script) > 256_000:
+        return False, "Skript zu groß"
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "skript.sieve")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(script)
+        rc, out, err = run(["sievec", src, os.path.join(d, "skript.svbin")])
+        text = (err + out).replace(src + ": ", "").replace(src, "Skript").strip()
+        return rc == 0, text
+
+
+USER_RE = re.compile(r"^[^@\s/]+@[^@\s/]+$")
+
+
+def broadcast(messages):
+    """Mails ohne Umweg über SMTP in den Posteingang legen – keine Filter, keine
+    Weiterleitung, keine Abwesenheitsantwort, kein Spamfilter."""
+    results = {}
+    for m in messages[:5000]:
+        user, raw = str(m.get("user", "")), str(m.get("raw", ""))
+        if not USER_RE.match(user) or not raw:
+            results[user] = "ungültig"
+            continue
+        rc, out, err = run(["doveadm", "save", "-u", user, "-m", "INBOX"], stdin=raw)
+        results[user] = "" if rc == 0 else (err or out).strip()[-300:] or f"Fehler {rc}"
+    return results
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -102,6 +133,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/queue/action":
                 n, msg = queue_action(data.get("action", ""), data.get("ids", []))
                 return self._send(200, {"done": n, "message": msg})
+            if self.path == "/broadcast":
+                return self._send(200, {"results": broadcast(data.get("messages", []))})
+            if self.path == "/sieve/check":
+                ok, errors = sieve_check(str(data.get("script", "")))
+                return self._send(200, {"ok": ok, "errors": errors})
             if self.path == "/queue/flush":
                 rc, out, err = run(["postqueue", "-f"])
                 return self._send(200, {"done": rc == 0, "message": (err or out).strip()})

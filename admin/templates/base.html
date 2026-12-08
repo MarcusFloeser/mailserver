@@ -139,6 +139,7 @@
     <a href="{{ url_for('domains') }}" class="{{ 'on' if request.endpoint in ('domains','domain_dns') }}">Domains</a>
     <a href="{{ url_for('aliases') }}" class="{{ 'on' if request.endpoint == 'aliases' }}">Aliase</a>
     <a href="{{ url_for('senders') }}" class="{{ 'on' if request.endpoint == 'senders' }}">Absender</a>
+    <a href="{{ url_for('broadcast') }}" class="{{ 'on' if request.endpoint == 'broadcast' }}">Rundmail</a>
     <a href="{{ url_for('queue') }}" class="{{ 'on' if request.endpoint in ('queue','queue_item') }}">Warteschlange</a>
     <a href="{{ url_for('spamlists') }}" class="{{ 'on' if request.endpoint == 'spamlists' }}">Spamlisten</a>
     <a href="{{ url_for('bans') }}" class="{{ 'on' if request.endpoint == 'bans' }}">Sperren</a>

@@ -1,7 +1,10 @@
 <p class="lead">Postfach <strong>{{ email }}</strong> · <a href="{{ url_for('mailboxes') }}">← zurück zu den Postfächern</a>
-  {% if request.endpoint == 'vacation' %}· <a href="{{ url_for('filters', user=email) }}">Filter</a>
-  {% else %}· <a href="{{ url_for('vacation', user=email) }}">Abwesenheit</a>{% endif %}</p>
-{% if active and active != 'webui' %}
-<div class="flash error">Der Benutzer hat ein eigenes Filterskript aktiv (<code>{{ active }}</code>, z. B. aus Thunderbird per ManageSieve).
-  Beim Speichern hier wird stattdessen das Skript der Weboberfläche aktiviert und das eigene Skript ist dann nicht mehr wirksam.</div>
+  {% if request.endpoint != 'vacation' %}· <a href="{{ url_for('vacation', user=email) }}">Abwesenheit</a>{% endif %}
+  {% if request.endpoint != 'filters' %}· <a href="{{ url_for('filters', user=email) }}">Filter</a>{% endif %}
+  {% if request.endpoint != 'user_sieve' %}· <a href="{{ url_for('user_sieve', user=email) }}">Sieve-Skripte des Benutzers</a>{% endif %}</p>
+{% if active and request.endpoint != 'user_sieve' %}
+<div class="flash ok">Der Benutzer hat zusätzlich ein eigenes Skript aktiv
+  (<a href="{{ url_for('user_sieve', user=email, script=active) }}"><code>{{ active }}</code></a>, z. B. aus Thunderbird).
+  Es läuft <strong>nach</strong> den Einstellungen dieser Seite. Eine Regel hier mit „verschieben“, „weiterleiten (ohne Kopie)“
+  oder „löschen“ beendet die Verarbeitung – das Skript des Benutzers greift für diese Mail dann nicht mehr.</div>
 {% endif %}

@@ -123,6 +123,13 @@ def radicale_lock(collections_dir, timeout=30):
     """Dieselbe Sperrdatei wie Radicale, damit nicht gleichzeitig geschrieben wird."""
     path = os.path.join(collections_dir, ".Radicale.lock")
     with open(path, "a+") as f:
+        # Die Datei muss Radicale gehören, sonst kann Radicale sie nicht mehr öffnen
+        # ("Permission denied: .Radicale.lock"), wenn wir sie zuerst angelegt haben
+        try:
+            if os.fstat(f.fileno()).st_uid != UID:
+                os.fchown(f.fileno(), UID, GID)
+        except PermissionError:
+            pass
         deadline = time.time() + timeout
         while True:
             try:
@@ -182,9 +189,8 @@ def sync_user(principal, calendar_name="Geburtstage", color="#E8A33D", with_age=
                 if ics:
                     wanted[ev_uid + ".ics"] = ics
 
+    # Kalender immer anlegen (auch leer) – so ist er bei allen Benutzern einheitlich vorhanden
     cal = os.path.join(principal, COLLECTION)
-    if not wanted and not os.path.isdir(cal):
-        return 0, 0
     if not os.path.isdir(cal):
         os.makedirs(cal)
         try:

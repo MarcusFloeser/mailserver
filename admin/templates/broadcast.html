@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Rundmail{% endblock %}
+{% block content %}
+<style>
+  .bc { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .bc { grid-template-columns: 1fr; } }
+  .bc form.card { display: grid; gap: 12px; }
+  .bc label.f { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  .bc label.f input, .bc label.f textarea { font-size: 15px; color: var(--text); }
+  .bc textarea { min-height: 260px; font-family: inherit; line-height: 1.5; }
+  .bc .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .doms { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .rcpt { max-height: 360px; overflow: auto; font-size: 13px; }
+  .rcpt div { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  .rcpt div.off { display: none; }
+  .hist td { vertical-align: top; }
+  .hist details summary { cursor: pointer; }
+  .hist pre { white-space: pre-wrap; font-family: inherit; margin: 6px 0 0; }
+</style>
+
+<h1>Rundmail an alle Postfächer</h1>
+<p class="lead">Die Mail wird direkt in den Posteingang jedes Postfachs gelegt – sie kommt sicher an, wird nicht als Spam
+  eingestuft, nicht weitergeleitet und löst keine Abwesenheitsnotizen aus.</p>
+
+{% if ldap_error %}<div class="flash error">LDAP-Fehler: {{ ldap_error }}</div>{% endif %}
+
+<div class="bc">
+  <form class="card" method="post" id="bcform">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm_count" id="confirm_count" value="">
+    <div class="two">
+      <label class="f">Absendername <input name="from_name" value="{{ f.from_name }}"></label>
+      <label class="f">Absenderadresse <input name="from_addr" type="email" value="{{ f.from_addr }}" required></label>
+    </div>
+    <label class="f">Betreff <input name="subject" value="{{ f.subject }}" required placeholder="z. B. Wartungsarbeiten am Samstag, 10. Januar"></label>
+    <label class="f">Text <textarea name="body" required placeholder="Hallo zusammen,&#10;&#10;am Samstag …">{{ f.body }}</textarea></label>
+
+    <div>
+      <div class="muted" style="font-size:13px;margin-bottom:6px">Empfänger – keine Auswahl = alle Domains</div>
+      <div class="doms">
+        {% for d in domains %}
+        <label class="check"><input type="checkbox" name="domains" value="{{ d }}" {{ 'checked' if d in f.domains }}> {{ d }}</label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <button name="mode" value="test" class="" formnovalidate onclick="return document.getElementById('bcform').reportValidity()">
+        Testmail an mich ({{ me }})</button>
+      <button name="mode" value="send" class="primary" id="sendbtn">An <span id="cnt">{{ recipients|length }}</span> Postfächer senden</button>
+    </div>
+    <p class="hint" style="margin:0">Reiner Text ohne Formatierung. Antworten gehen an die Absenderadresse – die sollte also
+      existieren (z. B. ein Alias auf dein Postfach). Erst eine Testmail an dich schicken und prüfen.</p>
+  </form>
+
+  <div class="card">
+    <h2 style="margin-top:0;font-size:15px">Empfänger (<span id="cnt2">{{ recipients|length }}</span>)</h2>
+    <div class="rcpt" id="rcpt">
+      {% for r in recipients %}<div data-domain="{{ r.email.split('@')[1] }}">{{ r.email }}{% if r.name %} <span class="muted">· {{ r.name }}</span>{% endif %}</div>
+      {% else %}<div class="muted">Keine Postfächer gefunden.</div>{% endfor %}
+    </div>
+  </div>
+</div>
+
+{% if history %}
+<h2 style="font-size:18px;margin:32px 0 10px">Bisher gesendet</h2>
+<div class="card flush table-wrap">
+  <table class="hist">
+    <tr><th>Datum</th><th>Betreff</th><th>Empfänger</th><th>Von</th></tr>
+    {% for h in history %}
+    <tr>
+      <td class="muted" style="white-space:nowrap">{{ h.created[:16] }}</td>
+      <td><details><summary><strong>{{ h.subject }}</strong></summary><pre>{{ h.body }}</pre></details></td>
+      <td>{{ h.sent }} · <span class="muted">{{ h.target }}</span>
+        {% if h.failed %}<details><summary class="pill warn" style="display:inline-block">{{ h.failed.splitlines()|length }} fehlgeschlagen</summary><pre>{{ h.failed }}</pre></details>{% endif %}</td>
+      <td class="muted">{{ h.sender }}<span class="sub">{{ h.admin }}</span></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  // Empfängerzahl live nach Domain-Auswahl; die Zahl wird beim Senden mitgeschickt und
+  // auf dem Server verglichen, damit niemand versehentlich an mehr Postfächer sendet als angezeigt
+  const boxes = Array.from(document.querySelectorAll('input[name=domains]'));
+  const rows = Array.from(document.querySelectorAll('#rcpt div[data-domain]'));
+  function count() {
+    const sel = boxes.filter(b => b.checked).map(b => b.value);
+    let n = 0;
+    rows.forEach(r => { const on = !sel.length || sel.includes(r.dataset.domain); r.classList.toggle('off', !on); if (on) n++; });
+    document.getElementById('cnt').textContent = n;
+    document.getElementById('cnt2').textContent = n;
+    document.getElementById('confirm_count').value = n;
+    document.getElementById('sendbtn').disabled = n === 0;
+    return n;
+  }
+  boxes.forEach(b => b.addEventListener('change', count));
+  count();
+  document.getElementById('sendbtn').addEventListener('click', e => {
+    if (!document.getElementById('bcform').reportValidity()) { e.preventDefault(); return; }
+    if (!confirm('Rundmail jetzt an ' + count() + ' Postfächer senden?')) e.preventDefault();
+  });
+})();
+</script>
+{% endblock %}
