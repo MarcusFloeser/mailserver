@@ -231,6 +231,15 @@ class Handler(BaseHTTPRequestHandler):
             ip = str(data.get("remote", "")).strip()
             login = str(data.get("login", "")).strip().lower()
             if command == "allow":
+                # Admin-Zugriff (postfach*admin) nur per IMAP und ManageSieve (Filter) –
+                # nicht zum Senden über SMTP im Namen des Benutzers
+                proto = str(data.get("protocol", "")).lower()
+                target = str(data.get("login_user", "")).strip().lower()
+                if target and proto not in ("imap", "sieve"):
+                    log(f"{ip} Admin-Zugriff {login} auf {target} über {proto or '?'} abgelehnt (nur IMAP/Sieve)")
+                    return self._send(200, {"status": -1, "msg": "Admin-Zugriff nur per IMAP/ManageSieve"})
+                if target:
+                    log(f"{ip} Admin-Zugriff: {login} öffnet Postfach {target}")
                 status, msg = check(ip, login)
                 return self._send(200, {"status": status, "msg": msg})
             if command == "report":

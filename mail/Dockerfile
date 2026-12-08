@@ -1,6 +1,6 @@
-# Bewusst bookworm: Debian 13 (trixie) bringt Dovecot 2.4 mit komplett
-# neuer Konfigurationssyntax – die Configs hier sind für Dovecot 2.3.
-FROM debian:bookworm-slim
+# Debian 13 (trixie): Postfix 3.10, Dovecot 2.4 + Pigeonhole 2.4
+# (Konfiguration in dovecot/dovecot.conf ist für Dovecot 2.4 geschrieben)
+FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 

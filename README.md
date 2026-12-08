@@ -359,6 +359,26 @@ Die Weboberfläche schreibt die Listen nach `config_db/rspamd/*.map`, rspamd lä
 Änderungen innerhalb etwa einer Minute selbst nach. In der rspamd-Oberfläche erscheinen
 Treffer als Symbole `SPAMLIST_…`.
 
+## Admin-Zugriff auf ein Postfach
+
+Mit `MASTER_LOGIN=true` in der `.env` (danach `docker compose up -d mail`) können sich die
+Admins aus `ADMIN_USERS` per IMAP und ManageSieve in jedes Postfach einloggen – mit dem **eigenen**
+LDAP-Passwort, ohne das Passwort des Benutzers zu kennen:
+
+- Benutzername: `<postfach>*<admin-adresse>`, z. B. `anna@floeser.net*marcus@floeser.net`
+- Passwort: das LDAP-Passwort von `marcus@floeser.net`
+- Server/Port wie gewohnt (IMAP 993), am besten als eigenes Konto in Thunderbird
+
+Erlaubt sind IMAP und ManageSieve (Port 4190, z. B. Sieve-Add-on in Thunderbird – dort
+dieselbe Anmeldung eintragen). SMTP (Senden im Namen des Benutzers) wird für solche
+Anmeldungen abgelehnt. Jeder Zugriff steht im Log:
+`docker compose logs mail | grep "Admin-Zugriff"`. Was der Admin im Postfach ändert
+(gelesen markieren, verschieben, löschen), sieht der Benutzer genauso.
+
+**Rechtliches:** Ist die private Nutzung der Mailadressen erlaubt oder geduldet, ist der
+Zugriff auf fremde Postfächer in Deutschland und der Schweiz nur eingeschränkt zulässig
+(Einwilligung, Regelung/Betriebsvereinbarung, Vier-Augen-Prinzip). Vorher klären.
+
 ## Rundmail an alle Postfächer
 
 Weboberfläche → **Rundmail**: Betreff und Text (reiner Text), Absender, optional Auswahl der
@@ -783,7 +803,9 @@ Test-VM durchspielen.
 
 ## Hinweise
 
-- Das `mail`-Image basiert bewusst auf **Debian bookworm**: Debian trixie bringt Dovecot 2.4
-  mit inkompatibler Konfigurationssyntax.
+- Basis: `mail` und `rspamd` auf **Debian 13 (trixie)** mit Postfix 3.10 und **Dovecot 2.4**
+  (neue Konfigurationssyntax, siehe `mail/dovecot/dovecot.conf`), Weboberfläche und Radicale
+  auf Python 3.13. Prüfen der erzeugten Dovecot-Konfiguration:
+  `docker compose exec mail doveconf -n`
 - Ein `%`-Zeichen im LDAP-Bind-Passwort vermeiden (Radicales Config-Parser kann darüber stolpern).
 - Zertifikat: Caddy erneuert automatisch, der Mail-Container prüft alle 6 h und lädt Postfix/Dovecot neu.

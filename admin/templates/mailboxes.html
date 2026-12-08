@@ -1,5 +1,52 @@
 {% extends "base.html" %}
-{% block title %}Postfächer{% endblock %}
+{% block title %}Postfächer<script>
+(function () {
+  const sel = document.getElementById('mb-domain'), q = document.getElementById('mb-q');
+  const hits = document.getElementById('mb-hits'), none = document.getElementById('mb-none');
+  const rows = Array.from(document.querySelectorAll('table.mb tr.item'));
+  if (!rows.length) return;
+  rows.forEach(tr => tr.querySelectorAll('.hl').forEach(el => { el.dataset.txt = el.textContent; }));
+  const esc = t => t.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const fmt = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
+  const KEY = 'mailboxes-filter';
+
+  function apply() {
+    const dom = sel.value, term = q.value.trim().toLowerCase();
+    let n = 0, used = 0;
+    rows.forEach(tr => {
+      const els = tr.querySelectorAll('.hl');
+      const text = Array.from(els).map(e => e.dataset.txt.toLowerCase()).join(' ');
+      const show = (!dom || tr.dataset.domain === dom) && (!term || text.includes(term));
+      tr.classList.toggle('hidden', !show);
+      if (show) { n++; used += +tr.dataset.used || 0; }
+      els.forEach(e => {
+        const t = e.dataset.txt, i = term ? t.toLowerCase().indexOf(term) : -1;
+        e.innerHTML = i < 0 ? esc(t)
+          : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + term.length)) + '</mark>' + esc(t.slice(i + term.length));
+      });
+    });
+    none.classList.toggle('hidden', n > 0);
+    hits.textContent = (dom || term) ? n + ' von ' + rows.length + ' · ' + fmt(used) + ' belegt' : '';
+    // Auswahl merken (auch über das Speichern eines Limits hinweg)
+    try { sessionStorage.setItem(KEY, JSON.stringify({dom, q: q.value})); } catch (e) {}
+  }
+  try {
+    const st = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+    if (st.dom && Array.from(sel.options).some(o => o.value === st.dom)) sel.value = st.dom;
+    if (st.q) q.value = st.q;
+  } catch (e) {}
+  sel.addEventListener('change', apply);
+  q.addEventListener('input', apply);
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; apply(); } });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+      e.preventDefault(); q.focus();
+    }
+  });
+  apply();
+})();
+</script>
+{% endblock %}
 {% block content %}
 <h1>Postfächer</h1>
 <p class="lead">
@@ -29,6 +76,11 @@
   .quota .unit { position: absolute; right: 11px; top: 50%; transform: translateY(-50%);
                  color: var(--muted); font-size: 13px; pointer-events: none; }
   .ldap-q { display: flex; align-items: center; gap: 8px; }
+  .mb-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
+  .mb-tools input[type=search] { flex: 1; min-width: 220px; }
+  .mb-tools select { min-width: 180px; }
+  .mb tr.hidden { display: none !important; }
+  .mb mark { background: #ffe58a; color: #1a1d1b; padding: 0 1px; border-radius: 2px; }
   @media (max-width: 760px) {
     .mb thead { display: none; }
     .mb tr { display: grid; grid-template-columns: 1fr auto; gap: 10px 12px; padding: 14px 16px;
@@ -40,16 +92,26 @@
   }
 </style>
 
+{% set doms = mailboxes|map(attribute='email')|map('split_domain')|list %}
+<div class="mb-tools">
+  <select id="mb-domain" aria-label="Domain">
+    <option value="">Alle Domains ({{ mailboxes|length }})</option>
+    {% for d in doms|unique|sort %}<option value="{{ d }}">{{ d }} ({{ doms|select('equalto', d)|list|length }})</option>{% endfor %}
+  </select>
+  <input type="search" id="mb-q" placeholder="Postfach oder Name suchen …  (Taste /)" autocomplete="off">
+  <span class="muted" id="mb-hits"></span>
+</div>
+
 <div class="card flush">
   <div class="table-wrap">
   <table class="mb">
     <thead><tr><th>Postfach</th><th>Belegung</th><th>Limit</th><th></th></tr></thead>
     <tbody>
     {% for m in mailboxes %}
-    <tr>
+    <tr class="item" data-domain="{{ m.email|split_domain }}" data-used="{{ m.used or 0 }}">
       <td>
-        <div class="addr">{{ m.email }}</div>
-        {% if m.name %}<span class="sub">{{ m.name }}</span>{% endif %}
+        <div class="addr hl">{{ m.email }}</div>
+        {% if m.name %}<span class="sub hl">{{ m.name }}</span>{% endif %}
         {% if m.vacation or m.rule_count or m.user_script %}
         <div class="badges">
           {% if m.vacation == 'aktiv' %}<span class="pill warn">Abwesend</span>{% endif %}
@@ -100,6 +162,7 @@
     {% else %}
     <tr><td colspan="4" class="muted">Keine LDAP-Benutzer mit Adresse in einer aktiven Domain gefunden.</td></tr>
     {% endfor %}
+    <tr id="mb-none" class="hidden"><td colspan="4" class="muted">Keine Treffer.</td></tr>
     </tbody>
   </table>
   </div>
@@ -119,4 +182,51 @@
     <tr><td>Benutzername</td><td>vollständige E-Mail-Adresse, Passwort aus LDAP</td></tr>
   </table>
 </div>
+<script>
+(function () {
+  const sel = document.getElementById('mb-domain'), q = document.getElementById('mb-q');
+  const hits = document.getElementById('mb-hits'), none = document.getElementById('mb-none');
+  const rows = Array.from(document.querySelectorAll('table.mb tr.item'));
+  if (!rows.length) return;
+  rows.forEach(tr => tr.querySelectorAll('.hl').forEach(el => { el.dataset.txt = el.textContent; }));
+  const esc = t => t.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const fmt = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
+  const KEY = 'mailboxes-filter';
+
+  function apply() {
+    const dom = sel.value, term = q.value.trim().toLowerCase();
+    let n = 0, used = 0;
+    rows.forEach(tr => {
+      const els = tr.querySelectorAll('.hl');
+      const text = Array.from(els).map(e => e.dataset.txt.toLowerCase()).join(' ');
+      const show = (!dom || tr.dataset.domain === dom) && (!term || text.includes(term));
+      tr.classList.toggle('hidden', !show);
+      if (show) { n++; used += +tr.dataset.used || 0; }
+      els.forEach(e => {
+        const t = e.dataset.txt, i = term ? t.toLowerCase().indexOf(term) : -1;
+        e.innerHTML = i < 0 ? esc(t)
+          : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + term.length)) + '</mark>' + esc(t.slice(i + term.length));
+      });
+    });
+    none.classList.toggle('hidden', n > 0);
+    hits.textContent = (dom || term) ? n + ' von ' + rows.length + ' · ' + fmt(used) + ' belegt' : '';
+    // Auswahl merken (auch über das Speichern eines Limits hinweg)
+    try { sessionStorage.setItem(KEY, JSON.stringify({dom, q: q.value})); } catch (e) {}
+  }
+  try {
+    const st = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+    if (st.dom && Array.from(sel.options).some(o => o.value === st.dom)) sel.value = st.dom;
+    if (st.q) q.value = st.q;
+  } catch (e) {}
+  sel.addEventListener('change', apply);
+  q.addEventListener('input', apply);
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; apply(); } });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+      e.preventDefault(); q.focus();
+    }
+  });
+  apply();
+})();
+</script>
 {% endblock %}

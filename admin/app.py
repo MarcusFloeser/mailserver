@@ -467,6 +467,11 @@ def ldap_mailboxes_standalone():
             close_db(None)
 
 
+@app.template_filter("split_domain")
+def split_domain(addr):
+    return str(addr).rsplit("@", 1)[-1]
+
+
 @app.template_filter("filesize")
 def filesize(n):
     if n is None:

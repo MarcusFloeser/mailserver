@@ -54,10 +54,9 @@ imapc_opts() {
         -o "imapc_host=$MAILCOW_HOST" \
         -o "imapc_port=$MAILCOW_PORT" \
         -o "imapc_ssl=imaps" \
-        -o "imapc_ssl_verify=$SSL_VERIFY" \
+        -o "ssl_client_require_valid_cert=$SSL_VERIFY" \
         -o "imapc_user=${user}*${MASTER_USER}" \
         -o "imapc_password=$MASTER_PASS" \
-        -o "imapc_features=rfc822.size fetch-headers" \
         -o "mail_prefetch_count=20"
 }
 
@@ -70,7 +69,7 @@ sum_status() {
          END { printf "%d %d\n", m, v }'
 }
 src_totals() {   # Größe auf mailcow
-    docker compose exec -T mail doveadm "${OPTS[@]}" -o mail_location=imapc: \
+    docker compose exec -T mail doveadm "${OPTS[@]}" -o mail_driver=imapc -o mail_path= \
         mailbox status -u "$1" 'messages vsize' '*' 2>/dev/null </dev/null | sum_status
 }
 dst_totals() {   # Größe im neuen Postfach
@@ -131,7 +130,7 @@ for u in "${USERS[@]}"; do
 
     if [ $TEST = 1 ]; then
         echo "== [$I/$N] $u: Ordner auf mailcow"
-        docker compose exec -T mail doveadm "${OPTS[@]}" -o mail_location=imapc: \
+        docker compose exec -T mail doveadm "${OPTS[@]}" -o mail_driver=imapc -o mail_path= \
             mailbox status -u "$u" 'messages vsize' '*' || failed+=("$u")
         continue
     fi

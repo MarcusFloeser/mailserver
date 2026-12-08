@@ -1,12 +1,12 @@
 # rspamd aus dem offiziellen rspamd-Repository (aktueller als das Debian-Paket)
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gnupg sqlite3 \
     && curl -fsSL https://rspamd.com/apt-stable/gpg.key | gpg --dearmor -o /usr/share/keyrings/rspamd.gpg \
-    && echo "deb [signed-by=/usr/share/keyrings/rspamd.gpg] http://rspamd.com/apt-stable/ bookworm main" \
+    && echo "deb [signed-by=/usr/share/keyrings/rspamd.gpg] http://rspamd.com/apt-stable/ trixie main" \
          > /etc/apt/sources.list.d/rspamd.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends rspamd \

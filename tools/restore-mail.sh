@@ -115,13 +115,19 @@ if [ "$FOLDER" = "-" ]; then
     echo "Importiere das ganze Postfach nach \"$TARGET_NAME\" …"
 else
     # im Maildir der Sicherung ist "." der Trenner für Unterordner (Projekte/2025 -> Projekte.2025)
-    QUERY=(mailbox "${FOLDER//\//.}")
+    if [[ "$FOLDER" == */* ]]; then
+        # Unterordner: je nach Trennzeichen der Quelle "a/b" oder "a.b"
+        QUERY=(OR mailbox "$FOLDER" mailbox "${FOLDER//\//.}")
+    else
+        QUERY=(mailbox "$FOLDER")
+    fi
     echo "Importiere Ordner \"$FOLDER\" nach \"$TARGET_NAME/$FOLDER\" …"
 fi
 
 # Quelle nur lesend mit Indizes im Speicher; Ziel ist ein neuer Unterordner
-docker compose exec -T mail doveadm import -s -u "$ADDR" \
-    "maildir:$MD:INDEX=MEMORY:CONTROL=MEMORY" "$TARGET_NAME" "${QUERY[@]}" \
+# Dovecot 2.4: Quelle als mail_driver:mail_path, Indizes nur im Speicher
+docker compose exec -T mail doveadm import -s -u "$ADDR" -p mail_index_path=MEMORY \
+    "maildir:$MD" "$TARGET_NAME" "${QUERY[@]}" \
     || die "doveadm import fehlgeschlagen"
 
 COUNT=$(docker compose exec -T mail doveadm search -u "$ADDR" mailbox "$TARGET_NAME*" 2>/dev/null | wc -l)

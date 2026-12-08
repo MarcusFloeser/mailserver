@@ -1,4 +1,4 @@
-FROM python:3.12-alpine
+FROM python:3.13-alpine
 
 # su-exec: Rechte beim Start als root korrigieren, dann als 'radicale' laufen
 RUN apk add --no-cache su-exec \

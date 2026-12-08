@@ -14,21 +14,22 @@ export QUOTA_DEFAULT_MB="${QUOTA_DEFAULT_MB:-5120}"
 # Zufallswert für die Dovecot Auth Policy (wird bei jedem Start neu erzeugt)
 export AUTH_POLICY_NONCE="$(openssl rand -hex 16)"
 
-# Filter je Dienst: Postfix nutzt %s, Dovecot %u
+# Filter je Dienst: Postfix nutzt %s, Dovecot 2.4 %{user}
 export LDAP_FILTER_POSTFIX="$LDAP_USER_FILTER"
-export LDAP_FILTER_DOVECOT="${LDAP_USER_FILTER//%s/%u}"
+export LDAP_FILTER_DOVECOT="${LDAP_USER_FILTER//%s/%\{user\}}"
 
-# Bind-Passwort für Dovecot in "…" (\ und " maskiert)
+# Bind-Passwort für Dovecot in "…": \ und " maskiert, %{ als %%{ (sonst Variable)
 LDAP_BIND_PW_QUOTED="${LDAP_BIND_PW//\\/\\\\}"
-export LDAP_BIND_PW_QUOTED="${LDAP_BIND_PW_QUOTED//\"/\\\"}"
+LDAP_BIND_PW_QUOTED="${LDAP_BIND_PW_QUOTED//\"/\\\"}"
+export LDAP_BIND_PW_QUOTED="${LDAP_BIND_PW_QUOTED//%\{/%%\{}"
 
 # Zertifikatsprüfung für ldaps:// – Standard: System-CAs (z. B. Let's Encrypt).
 # Eigene CA: Datei nach ./certs legen und LDAP_CA_FILE=/ext-certs/<datei> setzen.
 export LDAP_CA_FILE="${LDAP_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
 case "${LDAP_TLS_VERIFY:-yes}" in
-    no|false|0) export LDAP_TLS_REQCERT=allow LDAP_TLS_REQCERT_POSTFIX=no
+    no|false|0) export LDAP_TLS_REQCERT=allow LDAP_TLS_REQCERT_POSTFIX=no LDAP_TLS_VERIFY_DOVECOT=no
                 log "WARNUNG: LDAP-Zertifikat wird NICHT geprüft (LDAP_TLS_VERIFY=no)" ;;
-    *)          export LDAP_TLS_REQCERT=demand LDAP_TLS_REQCERT_POSTFIX=yes ;;
+    *)          export LDAP_TLS_REQCERT=demand LDAP_TLS_REQCERT_POSTFIX=yes LDAP_TLS_VERIFY_DOVECOT=yes ;;
 esac
 if [ ! -r "$LDAP_CA_FILE" ]; then
     log "WARNUNG: LDAP_CA_FILE $LDAP_CA_FILE nicht lesbar"
@@ -78,7 +79,7 @@ log "  gilt für: $(openssl x509 -in /certs/fullchain.pem -noout -ext subjectAlt
 chmod 600 /certs/privkey.pem
 
 # --------------------------------------------------------------- Templates
-VARS='${MAIL_HOSTNAME} ${LDAP_URI} ${LDAP_BASE_DN} ${LDAP_BIND_DN} ${LDAP_BIND_PW} ${LDAP_BIND_PW_QUOTED} ${LDAP_CA_FILE} ${LDAP_TLS_REQCERT} ${LDAP_TLS_REQCERT_POSTFIX} ${LDAP_MAIL_ATTR} ${LDAP_FILTER_POSTFIX} ${LDAP_FILTER_DOVECOT} ${MESSAGE_SIZE_LIMIT} ${INET_PROTOCOLS} ${QUOTA_DEFAULT_MB} ${DOVEADM_API_KEY} ${AUTH_POLICY_NONCE} ${LDAP_ALIAS_FILTER} ${LDAP_ALIAS_BASE_DN} ${LDAP_ALIAS_MAP}'
+VARS='${MAIL_HOSTNAME} ${LDAP_URI} ${LDAP_BASE_DN} ${LDAP_BIND_DN} ${LDAP_BIND_PW} ${LDAP_BIND_PW_QUOTED} ${LDAP_CA_FILE} ${LDAP_TLS_REQCERT} ${LDAP_TLS_REQCERT_POSTFIX} ${LDAP_TLS_VERIFY_DOVECOT} ${LDAP_MAIL_ATTR} ${LDAP_FILTER_POSTFIX} ${LDAP_FILTER_DOVECOT} ${MESSAGE_SIZE_LIMIT} ${INET_PROTOCOLS} ${QUOTA_DEFAULT_MB} ${DOVEADM_API_KEY} ${AUTH_POLICY_NONCE} ${LDAP_ALIAS_FILTER} ${LDAP_ALIAS_BASE_DN} ${LDAP_ALIAS_MAP}'
 
 render() { envsubst "$VARS" < "$1" > "$2"; }
 
@@ -122,10 +123,39 @@ else
     log "Ausgehende Mails direkt (Port 25)"
 fi
 
-render /templates/dovecot/dovecot.conf          /etc/dovecot/dovecot.conf
-render /templates/dovecot/dovecot-ldap.conf.ext /etc/dovecot/dovecot-ldap.conf.ext
-render /templates/dovecot/dovecot-sql.conf.ext  /etc/dovecot/dovecot-sql.conf.ext
-chmod 600 /etc/dovecot/dovecot-*.conf.ext
+# Dovecot 2.4: alles in einer Datei (enthält das LDAP-Bind-Passwort -> nur root)
+rm -f /etc/dovecot/conf.d/*.conf /etc/dovecot/dovecot-*.conf.ext 2>/dev/null || true
+render /templates/dovecot/dovecot.conf /etc/dovecot/dovecot.conf
+chmod 600 /etc/dovecot/dovecot.conf
+# Admin-Zugriff auf fremde Postfächer (MASTER_LOGIN=true): Anmeldung als
+#   <postfach>*<admin-adresse>  mit dem LDAP-Passwort des Admins.
+# Nur Adressen aus ADMIN_USERS; die Sperre (auth-policy.py) erlaubt das nur für IMAP und ManageSieve.
+case "${MASTER_LOGIN:-false}" in
+  1|true|yes|on)
+    adm=""
+    for a in ${ADMIN_USERS//,/ }; do
+        a="$(echo "$a" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+        [ -n "$a" ] && adm="${adm}(${LDAP_MAIL_ATTR}=${a})"
+    done
+    if [ -n "$adm" ]; then
+        cat >> /etc/dovecot/dovecot.conf <<MASTEREOF
+
+# ---------------------------------------------------------------- Admin-Zugriff (MASTER_LOGIN)
+auth_master_user_separator = *
+passdb admin-master {
+  driver = ldap
+  master = yes
+  # volle Namen nötig: Kurzformen gelten nur, wenn der Block "ldap" heißt
+  passdb_ldap_bind = yes
+  passdb_ldap_filter = (&${LDAP_FILTER_DOVECOT}(|${adm}))
+}
+MASTEREOF
+        echo "Admin-Zugriff auf Postfächer aktiv für: ${ADMIN_USERS}"
+    fi ;;
+esac
+if ! doveconf -n >/dev/null 2>/tmp/doveconf.err; then
+    echo "FEHLER in der Dovecot-Konfiguration:" >&2; cat /tmp/doveconf.err >&2; exit 1
+fi
 
 # Globale Sieve-Skripte (Spam -> Junk, Lernen) vorkompilieren; Dovecot darf
 # zur Laufzeit nicht in /etc/dovecot/sieve schreiben
